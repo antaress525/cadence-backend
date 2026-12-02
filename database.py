@@ -1,0 +1,46 @@
+import os
+from collections.abc import Iterator
+
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import sessionmaker
+from sqlmodel import Session, SQLModel, create_engine
+
+DATABASE_URL = os.getenv("CADENCE_DATABASE_URL", "sqlite:///./cadence.db")
+
+
+def _build_engine(url: str) -> Engine:
+    connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
+    engine = create_engine(url, connect_args=connect_args)
+
+    if url.startswith("sqlite"):
+
+        @event.listens_for(engine, "connect")
+        def _enable_foreign_keys(dbapi_connection, _connection_record) -> None:
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+
+    return engine
+
+
+engine = _build_engine(DATABASE_URL)
+
+SessionLocal = sessionmaker(bind=engine, class_=Session, expire_on_commit=False)
+
+
+def get_db() -> Iterator[Session]:
+    """Yield a session for the lifetime of a request."""
+    with SessionLocal() as session:
+        yield session
+
+
+def init_db() -> None:
+    """Create missing tables.
+
+    Imports the models for their registration side effect. Replace this with
+    migrations once the schema starts evolving.
+    """
+    import models  # noqa: F401
+
+    SQLModel.metadata.create_all(engine)

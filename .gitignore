@@ -8,3 +8,9 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Local SQLite database
+*.db
+*.db-journal
+*.db-wal
+*.db-shm

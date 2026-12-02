@@ -1,9 +1,20 @@
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI
 
-app = FastAPI(title="Cadence")
+from database import init_db
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    init_db()
+    yield
+
+
+app = FastAPI(title="Cadence", lifespan=lifespan)
 
 
 @app.get("/")

@@ -2,7 +2,7 @@
 
 ## Project state
 
-This is an early FastAPI scaffold, not a working product yet. `main.py` defines the ASGI `app` and a minimal `/` route; the `README.md` is empty. There are no tests, lint/typecheck config, or CI yet — do not assume they exist.
+This is an early FastAPI scaffold, not a working product yet. `main.py` defines the ASGI `app` and a minimal `/` route; the `README.md` documents setup, the API and the tests. Tests live in `tests/` and run with `uv run pytest` (in-memory SQLite, no `cadence.db` side effects). Ruff and ty are configured in `pyproject.toml`; there is no CI yet.
 
 ## Project brief
 
@@ -18,7 +18,9 @@ The stack is a FastAPI back-end driving a Playwright worker (HTML parsed with Se
 - Install/sync dependencies: `uv sync`
 - Add a dependency: `uv add <package>` (do not use bare `pip`)
 - Start the dev server: `uv run main.py` (uvicorn with reload on `127.0.0.1:8000`)
-- Run any Python tool through uv: `uv run <command>` (e.g. `uv run pytest` once tests exist)
+- Run any Python tool through uv: `uv run <command>` (e.g. `uv run pytest`)
+- Lint: `uv run ruff check .`
+- Typecheck: `uv run ty check`
 
 ## Database
 

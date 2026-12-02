@@ -328,9 +328,9 @@ def seed_database(
 ) -> list[GenerationBatch]:
     """Insert demo batches, tasks and responses, then commit."""
     if reset:
-        session.execute(delete(ArticleResponse))
-        session.execute(delete(ArticleTask))
-        session.execute(delete(GenerationBatch))
+        session.exec(delete(ArticleResponse))
+        session.exec(delete(ArticleTask))
+        session.exec(delete(GenerationBatch))
         session.commit()
 
     rng = random.Random(seed)
@@ -355,6 +355,7 @@ def seed_database(
 
         session.add(batch)
         session.flush()  # assign batch.id
+        assert batch.id is not None
 
         for task in tasks:
             task.generation_batch_id = batch.id
@@ -363,6 +364,7 @@ def seed_database(
 
         success_tasks = [t for t in tasks if t.status is TaskStatus.SUCCESS]
         for task, response in zip(success_tasks, responses, strict=True):
+            assert task.id is not None
             response.article_task_id = task.id
         session.add_all(responses)
 

@@ -1,20 +1,22 @@
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI
 
+from dashboard import router as dashboard_router
 from database import init_db
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
     init_db()
     yield
 
 
 app = FastAPI(title="Cadence", lifespan=lifespan)
+app.include_router(dashboard_router)
 
 
 @app.get("/")

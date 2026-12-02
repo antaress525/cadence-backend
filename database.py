@@ -1,7 +1,9 @@
 import os
 from collections.abc import Iterator
+from typing import Annotated
 
 from dotenv import load_dotenv
+from fastapi import Depends
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
@@ -37,6 +39,9 @@ def get_db() -> Iterator[Session]:
     """Yield a session for the lifetime of a request."""
     with SessionLocal() as session:
         yield session
+
+
+SessionDep = Annotated[Session, Depends(get_db)]
 
 
 def init_db() -> None:

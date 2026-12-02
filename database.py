@@ -1,10 +1,14 @@
 import os
 from collections.abc import Iterator
 
+from dotenv import load_dotenv
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 from sqlmodel import Session, SQLModel, create_engine
+
+# Load variables from .env (existing environment variables take precedence).
+load_dotenv()
 
 DATABASE_URL = os.getenv("CADENCE_DATABASE_URL", "sqlite:///./cadence.db")
 

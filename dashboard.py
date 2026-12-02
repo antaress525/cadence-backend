@@ -5,8 +5,8 @@ from typing import cast
 
 from fastapi import APIRouter
 from pydantic import BaseModel
-from sqlalchemy import func
-from sqlmodel import Session, select
+from sqlalchemy import extract, func
+from sqlmodel import Session, col, select
 
 from database import SessionDep
 from models import ArticleTask, GenerationBatch, TaskStatus
@@ -78,27 +78,25 @@ def _metric(current: int, previous: int) -> DashboardMetric:
     )
 
 
-def _monthly_counts(
-    session: Session, year: int
-) -> list[MonthlyTaskCounts]:
+def _monthly_counts(session: Session, year: int) -> list[MonthlyTaskCounts]:
     """Total, success and error counts for each month of ``year``."""
     start = datetime(year, 1, 1, tzinfo=UTC)
     end = datetime(year + 1, 1, 1, tzinfo=UTC)
-    month = func.strftime("%Y-%m", ArticleTask.updated_at)
+    month = extract("month", col(ArticleTask.updated_at))
     statement = (
         select(month, ArticleTask.status, func.count())
         .where(ArticleTask.updated_at >= start, ArticleTask.updated_at < end)
         .group_by(month, ArticleTask.status)
     )
 
-    counts: dict[str, dict[TaskStatus, int]] = {}
-    for month_key, status, count in session.exec(statement).all():
-        counts.setdefault(month_key, {})[cast(TaskStatus, status)] = count
+    counts: dict[int, dict[TaskStatus, int]] = {}
+    for month_number, status, count in session.exec(statement).all():
+        counts.setdefault(month_number, {})[cast(TaskStatus, status)] = count
 
     series: list[MonthlyTaskCounts] = []
     for month_number in range(1, 13):
         month_key = f"{year}-{month_number:02d}"
-        status_counts = counts.get(month_key, {})
+        status_counts = counts.get(month_number, {})
         series.append(
             MonthlyTaskCounts(
                 month=month_key,

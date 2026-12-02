@@ -20,7 +20,7 @@ app.include_router(dashboard_router)
 
 
 @app.get("/")
-async def root() -> dict[str, str]:
+def root() -> dict[str, str]:
     return {"message": "Cadence API"}
 
 

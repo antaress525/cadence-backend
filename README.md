@@ -42,6 +42,7 @@ Les tests utilisent une base SQLite en mémoire et ne touchent pas `cadence.db`.
 
 ```bash
 uv run ruff check .
+uv run ruff format --check .
 uv run ty check
 ```
 

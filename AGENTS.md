@@ -20,11 +20,13 @@ The stack is a FastAPI back-end driving a Playwright worker (HTML parsed with Se
 - Start the dev server: `uv run main.py` (uvicorn with reload on `127.0.0.1:8000`)
 - Run any Python tool through uv: `uv run <command>` (e.g. `uv run pytest`)
 - Lint: `uv run ruff check .`
+- Format check: `uv run ruff format --check .`
 - Typecheck: `uv run ty check`
 
 ## Database
 
 - SQLModel (on top of SQLAlchemy) with SQLite. `database.py` holds the engine, `SessionLocal`, the `get_db` dependency, and `init_db`; `models.py` mirrors `database.md` (`GenerationBatch`, `ArticleTask`, `ArticleResponse`).
+- `get_db` commits after a successful request and rolls back on an exception. Do not commit mid-endpoint unless a partial transaction is intentional.
 - `init_db()` runs in the FastAPI lifespan and calls `SQLModel.metadata.create_all`, so tables appear on startup. There are no migrations yet — add Alembic before the schema starts changing.
 - Override the default `sqlite:///./cadence.db` with `CADENCE_DATABASE_URL`.
 - Status columns use the `BatchStatus` / `TaskStatus` Python enums and store their string values.

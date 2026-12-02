@@ -1,5 +1,5 @@
 import os
-from collections.abc import Iterator
+from collections.abc import Generator
 from typing import Annotated
 
 from dotenv import load_dotenv
@@ -16,7 +16,9 @@ DATABASE_URL = os.getenv("CADENCE_DATABASE_URL", "sqlite:///./cadence.db")
 
 
 def _build_engine(url: str) -> Engine:
-    connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
+    connect_args = (
+        {"check_same_thread": False} if url.startswith("sqlite") else {}
+    )
     engine = create_engine(url, connect_args=connect_args)
 
     if url.startswith("sqlite"):
@@ -32,13 +34,20 @@ def _build_engine(url: str) -> Engine:
 
 engine = _build_engine(DATABASE_URL)
 
-SessionLocal = sessionmaker(bind=engine, class_=Session, expire_on_commit=False)
+SessionLocal = sessionmaker(
+    bind=engine, class_=Session, expire_on_commit=False
+)
 
 
-def get_db() -> Iterator[Session]:
-    """Yield a session for the lifetime of a request."""
+def get_db() -> Generator[Session, None, None]:
+    """Yield a session, committing on success and rolling back on error."""
     with SessionLocal() as session:
-        yield session
+        try:
+            yield session
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
 
 
 SessionDep = Annotated[Session, Depends(get_db)]

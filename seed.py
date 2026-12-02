@@ -195,7 +195,8 @@ def _task_statuses(
     if batch_status is BatchStatus.COMPLETED:
         errors = int(count * rng.uniform(0, 0.03))
         return _shuffled(
-            [TaskStatus.SUCCESS] * (count - errors) + [TaskStatus.ERROR] * errors,
+            [TaskStatus.SUCCESS] * (count - errors)
+            + [TaskStatus.ERROR] * errors,
             rng,
         )
     if batch_status is BatchStatus.FAILED:
@@ -212,12 +213,17 @@ def _task_statuses(
     processed = int(count * rng.uniform(0.2, 0.8))
     errors = int(processed * rng.uniform(0, 0.08))
     processed_statuses = _shuffled(
-        [TaskStatus.SUCCESS] * (processed - errors) + [TaskStatus.ERROR] * errors,
+        [TaskStatus.SUCCESS] * (processed - errors)
+        + [TaskStatus.ERROR] * errors,
         rng,
     )
     running = 1 if processed < count and rng.random() < 0.75 else 0
     queued = count - processed - running
-    return processed_statuses + [TaskStatus.RUNNING] * running + [TaskStatus.QUEUED] * queued
+    return (
+        processed_statuses
+        + [TaskStatus.RUNNING] * running
+        + [TaskStatus.QUEUED] * queued
+    )
 
 
 def _batch_window(
@@ -275,16 +281,22 @@ def _build_batch(
     failed = 0
     last_update = created_at
 
-    for row_index, (theme, task_status) in enumerate(zip(themes, statuses, strict=True)):
+    for row_index, (theme, task_status) in enumerate(
+        zip(themes, statuses, strict=True)
+    ):
         task_created = created_at + timedelta(seconds=rng.uniform(0, 120))
 
         if task_status is TaskStatus.QUEUED:
             task_updated = task_created
         elif task_status is TaskStatus.RUNNING:
-            task_updated = max(task_created, now - timedelta(seconds=rng.uniform(10, 900)))
+            task_updated = max(
+                task_created, now - timedelta(seconds=rng.uniform(10, 900))
+            )
         else:
             progress = (row_index + rng.uniform(0.2, 0.8)) / max(task_count, 1)
-            task_updated = created_at + timedelta(seconds=window_seconds * progress)
+            task_updated = created_at + timedelta(
+                seconds=window_seconds * progress
+            )
 
         error_message = None
         if task_status is TaskStatus.SUCCESS:

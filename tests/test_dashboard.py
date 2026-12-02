@@ -5,42 +5,62 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
 from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, SQLModel, create_engine, select
 
 from database import get_db
 from main import app
-from models import ArticleTask, GenerationBatch, TaskStatus
+from models import ArticleResponse, ArticleTask, GenerationBatch, TaskStatus
 
 
 @pytest.fixture
-def session() -> Iterator[Session]:
-    """Isolated in-memory database shared by the test and the request."""
+def engine() -> Iterator[Engine]:
+    """Isolated in-memory database with SQLite foreign keys enabled."""
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
+
+    @event.listens_for(engine, "connect")
+    def _enable_foreign_keys(dbapi_connection, _connection_record) -> None:
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
     SQLModel.metadata.create_all(engine)
     try:
-        with Session(engine) as session:
-            yield session
+        yield engine
     finally:
         SQLModel.metadata.drop_all(engine)
         engine.dispose()
 
 
 @pytest.fixture
-def client(session: Session) -> Iterator[TestClient]:
+def session(engine: Engine) -> Iterator[Session]:
+    """Session shared by the test and the request."""
+    with Session(engine) as session:
+        yield session
+
+
+@pytest.fixture
+def client(
+    session: Session,
+    engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[TestClient]:
     def override_get_db() -> Iterator[Session]:
         yield session
 
     app.dependency_overrides[get_db] = override_get_db
-    client = TestClient(app)
+    # Keep the lifespan's init_db() away from the real cadence.db.
+    monkeypatch.setattr("database.engine", engine)
     try:
-        yield client
+        with TestClient(app) as client:
+            yield client
     finally:
-        client.close()
         app.dependency_overrides.clear()
 
 
@@ -194,3 +214,24 @@ def test_dashboard_stats_monthly_series(
         "success": 0,
         "error": 0,
     }
+
+
+def test_deleting_batch_cascades_tasks_and_responses(
+    session: Session,
+) -> None:
+    now = datetime.now(UTC)
+    batch = _add_batch(
+        session,
+        [(TaskStatus.SUCCESS, now)],
+        created_at=now,
+    )
+    task = session.exec(select(ArticleTask)).one()
+    assert task.id is not None
+    session.add(ArticleResponse(article_task_id=task.id, content="Contenu"))
+    session.commit()
+
+    session.delete(batch)
+    session.commit()
+
+    assert session.exec(select(ArticleTask)).all() == []
+    assert session.exec(select(ArticleResponse)).all() == []

@@ -1,10 +1,11 @@
 """Task endpoints for a batch."""
 
-from typing import Annotated
+from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, HTTPException, Path, Query
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func
+from sqlalchemy.orm import selectinload
 from sqlmodel import col, select
 
 from database import SessionDep
@@ -17,8 +18,18 @@ router = APIRouter(prefix="/batches", tags=["tasks"])
 PAGE_SIZE = 20
 
 
+class TaskResponse(BaseModel):
+    """The article generated for a task, if any."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    content: str
+    created_at: HumanDateTime
+
+
 class TaskSummary(BaseModel):
-    """A task with its status and current error, if any."""
+    """A task with its status, current error and generated response, if any."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -30,6 +41,7 @@ class TaskSummary(BaseModel):
     error_message: str | None
     created_at: HumanDateTime
     updated_at: HumanDateTime
+    response: TaskResponse | None = None
 
 
 class TaskPage(BaseModel):
@@ -88,7 +100,8 @@ def list_batch_tasks(
 
     total = session.exec(count_statement).one()
     tasks = session.exec(
-        statement.order_by(col(ArticleTask.row_index))
+        statement.options(selectinload(cast(Any, ArticleTask.response)))
+        .order_by(col(ArticleTask.row_index))
         .offset((page - 1) * PAGE_SIZE)
         .limit(PAGE_SIZE)
     ).all()

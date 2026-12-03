@@ -79,7 +79,9 @@ curl "http://127.0.0.1:8000/batches/1/tasks?search=cyber&status=ERROR"
 
 `GET /batches/{id}/tasks` retourne les tâches du lot, triées par `row_index`.
 La réponse contient `items`, `total`, `page` et `pages` ; chaque page contient
-20 tâches. `search` porte sur `theme` et `status` accepte `QUEUED`, `RUNNING`,
+20 tâches. Chaque tâche expose `response` : la réponse générée
+(`id`, `content`, `created_at`) ou `null` tant qu'aucun article n'existe.
+`search` porte sur `theme` et `status` accepte `QUEUED`, `RUNNING`,
 `SUCCESS` ou `ERROR`. Les caractères `%` et `_` de `search` sont traités
 littéralement. Renvoie `404` si le lot n'existe pas.
 

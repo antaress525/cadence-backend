@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from fastapi.testclient import TestClient
 from sqlmodel import Session
 
-from models import ArticleTask, GenerationBatch, TaskStatus
+from models import ArticleResponse, ArticleTask, GenerationBatch, TaskStatus
 
 
 def _add_batch(
@@ -93,6 +93,46 @@ def test_list_batch_tasks_returns_only_that_batch_in_row_order(
     assert [task["row_index"] for task in payload["items"]] == [0, 1, 2]
     assert payload["items"][0]["created_at"] == "à l'instant"
     assert payload["items"][0]["updated_at"] == "à l'instant"
+
+
+def test_list_batch_tasks_includes_the_generated_response(
+    session: Session, client: TestClient
+) -> None:
+    batch = _add_batch(session)
+    generated = _add_task(
+        session,
+        batch,
+        row_index=0,
+        theme="Réussi",
+        status=TaskStatus.SUCCESS,
+    )
+    _add_task(
+        session,
+        batch,
+        row_index=1,
+        theme="En attente",
+        status=TaskStatus.QUEUED,
+    )
+    assert generated.id is not None
+    moment = datetime.now(UTC)
+    article = ArticleResponse(
+        article_task_id=generated.id,
+        content="Un article complet sur le sujet.",
+        created_at=moment,
+    )
+    session.add(article)
+    session.commit()
+
+    response = client.get(f"/batches/{batch.id}/tasks")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["items"][0]["response"] == {
+        "id": article.id,
+        "content": "Un article complet sur le sujet.",
+        "created_at": "à l'instant",
+    }
+    assert payload["items"][1]["response"] is None
 
 
 def test_list_batch_tasks_paginates(

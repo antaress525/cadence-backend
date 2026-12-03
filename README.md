@@ -30,6 +30,55 @@ Les compteurs hebdomadaires et mensuels se basent sur `updated_at`, c'est-à-dir
 le moment où la tâche a atteint son statut courant, et sur des semaines ISO
 (du lundi 00:00 UTC au lundi suivant).
 
+### Lots
+
+```bash
+# Liste paginée, triée du lot le plus récent au plus ancien
+curl "http://127.0.0.1:8000/batches?page=1"
+
+# Recherche (insensible à la casse) sur le nom du fichier
+curl "http://127.0.0.1:8000/batches?search=janvier"
+
+# Détail d'un lot (inclut le modèle de prompt)
+curl http://127.0.0.1:8000/batches/1
+
+# Suppression d'un lot et, en cascade, de ses tâches et réponses
+curl -X DELETE http://127.0.0.1:8000/batches/1
+```
+
+`GET /batches` accepte `page` (défaut 1) et `search` (nom de fichier,
+insensible à la casse). Chaque page contient 20 lots. La réponse contient
+`items`, `total`, `page` et `pages`. Les caractères `%` et `_` de `search` sont
+traités littéralement.
+
+### Tâches d'un lot
+
+```bash
+# Première page des tâches d'un lot (20 par page), dans l'ordre des lignes
+curl "http://127.0.0.1:8000/batches/1/tasks?page=1"
+
+# Recherche sur le thème (insensible à la casse) et filtre par statut
+curl "http://127.0.0.1:8000/batches/1/tasks?search=cyber&status=ERROR"
+```
+
+`GET /batches/{id}/tasks` retourne les tâches du lot, triées par `row_index`.
+La réponse contient `items`, `total`, `page` et `pages` ; chaque page contient
+20 tâches. `search` porte sur `theme` et `status` accepte `QUEUED`, `RUNNING`,
+`SUCCESS` ou `ERROR`. Les caractères `%` et `_` de `search` sont traités
+littéralement. Renvoie `404` si le lot n'existe pas.
+
+### Dates
+
+Les champs de date (`created_at`, `updated_at`, `finished_at`) sont renvoyés
+dans un format humain par le helper `format_datetime` de `formatting.py` :
+
+- dates récentes : `il y a 5 minutes`, `il y a 3 heures`, `hier à 14:30`,
+  `il y a 3 jours` ;
+- dates plus anciennes : `2 déc. 2025 à 14:30` (mois abrégés en français).
+
+Les dates naïves sont considérées comme UTC puis converties dans le fuseau
+local du serveur.
+
 ## Tests
 
 ```bash

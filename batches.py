@@ -1,20 +1,32 @@
 """Batch (lot) endpoints."""
 
+from pathlib import PurePath
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Path, Query
+from fastapi import (
+    APIRouter,
+    File,
+    Form,
+    HTTPException,
+    Path,
+    Query,
+    UploadFile,
+)
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func
 from sqlmodel import col, select
 
 from database import SessionDep
+from excel import SUPPORTED_SUFFIXES, WorkbookError, extract_themes
 from formatting import HumanDateTime, HumanDateTimeOptional
-from models import BatchStatus, GenerationBatch
+from models import ArticleTask, BatchStatus, GenerationBatch
 from search import ESCAPE, like_pattern
 
 router = APIRouter(prefix="/batches", tags=["batches"])
 
 PAGE_SIZE = 20
+MAX_REQUEST_BYTES = 10 * 1024 * 1024
+MAX_PROMPT_TEMPLATE_BYTES = 1024 * 1024
 
 
 class BatchSummary(BaseModel):
@@ -89,6 +101,84 @@ def list_batches(
         page=page,
         pages=(total + PAGE_SIZE - 1) // PAGE_SIZE,
     )
+
+
+@router.post(
+    "",
+    status_code=201,
+    max_body_size=MAX_REQUEST_BYTES,
+    form_limits={
+        "max_files": 1,
+        "max_fields": 1,
+        "max_part_size": MAX_PROMPT_TEMPLATE_BYTES,
+    },
+)
+def create_batch(
+    session: SessionDep,
+    file: Annotated[
+        UploadFile,
+        File(
+            description=(
+                "Classeur Excel (.xlsx ou .xlsm). Les tâches sont lues dans "
+                "la première colonne de la première feuille, sans en-tête."
+            )
+        ),
+    ],
+    prompt_template: Annotated[
+        str,
+        Form(
+            description=(
+                "Squelette du prompt. Le marqueur XXXXXXXXXXXXXXXXXXXXXXX "
+                "est remplacé par le thème de chaque tâche à la génération."
+            )
+        ),
+    ],
+) -> BatchDetail:
+    """Create a batch and one queued task per non-empty Excel row."""
+    file_name = PurePath(file.filename or "").name
+    if not file_name:
+        raise HTTPException(
+            status_code=400, detail="Le nom du fichier est manquant."
+        )
+    if PurePath(file_name).suffix.lower() not in SUPPORTED_SUFFIXES:
+        raise HTTPException(
+            status_code=415,
+            detail="Format non pris en charge : utilisez un fichier .xlsx.",
+        )
+    if len(file_name) > 255:
+        raise HTTPException(
+            status_code=400,
+            detail="Le nom du fichier dépasse 255 caractères.",
+        )
+    if not prompt_template.strip():
+        raise HTTPException(
+            status_code=422, detail="Le squelette du prompt est vide."
+        )
+
+    try:
+        themes = extract_themes(file.file.read())
+    except WorkbookError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    batch = GenerationBatch(
+        file_name=file_name,
+        prompt_template=prompt_template,
+        total_rows=len(themes),
+    )
+    session.add(batch)
+    session.flush()
+    assert batch.id is not None
+    session.add_all(
+        ArticleTask(
+            generation_batch_id=batch.id,
+            row_index=row_index,
+            theme=theme,
+        )
+        for row_index, theme in enumerate(themes)
+    )
+    session.flush()
+
+    return BatchDetail.model_validate(batch)
 
 
 @router.get("/{batch_id}")

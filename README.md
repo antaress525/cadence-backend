@@ -33,6 +33,11 @@ le moment où la tâche a atteint son statut courant, et sur des semaines ISO
 ### Lots
 
 ```bash
+# Création d'un lot à partir d'un fichier Excel et d'un squelette de prompt
+curl -X POST http://127.0.0.1:8000/batches \
+  -F "file=@taches.xlsx" \
+  -F "prompt_template=Rédige un article sur le thème : XXXXXXXXXXXXXXXXXXXXXXX"
+
 # Liste paginée, triée du lot le plus récent au plus ancien
 curl "http://127.0.0.1:8000/batches?page=1"
 
@@ -45,6 +50,17 @@ curl http://127.0.0.1:8000/batches/1
 # Suppression d'un lot et, en cascade, de ses tâches et réponses
 curl -X DELETE http://127.0.0.1:8000/batches/1
 ```
+
+`POST /batches` attend un formulaire `multipart/form-data` avec le fichier
+Excel (`file`, `.xlsx` ou `.xlsm`) et le squelette de prompt
+(`prompt_template`). Les tâches sont lues dans la **première colonne de la
+première feuille**, sans ligne d'en-tête : chaque cellule non vide devient une
+tâche `QUEUED`, les lignes vides et les autres colonnes sont ignorées. Le
+squelette est stocké sur le lot ; son marqueur `XXXXXXXXXXXXXXXXXXXXXXX` est
+remplacé par le thème de chaque tâche au moment de construire le prompt. Le lot
+est créé avec le statut `PENDING`, et l'endpoint renvoie `201` avec son détail.
+La requête est limitée à 10 Mio, avec un seul fichier et un seul champ texte
+(1 Mio maximum).
 
 `GET /batches` accepte `page` (défaut 1) et `search` (nom de fichier,
 insensible à la casse). Chaque page contient 20 lots. La réponse contient

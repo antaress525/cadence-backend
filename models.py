@@ -8,6 +8,8 @@ from sqlmodel import Field, Relationship, SQLModel
 # SQLite only auto-increments an INTEGER PRIMARY KEY, so BIGINT needs a variant.
 BigIntPrimaryKey = BigInteger().with_variant(Integer, "sqlite")
 
+THEME_MAX_LENGTH = 500
+
 
 class BatchStatus(str, enum.Enum):
     PENDING = "PENDING"
@@ -64,7 +66,7 @@ class ArticleTask(SQLModel, table=True):
         foreign_key="generation_batches.id", ondelete="CASCADE", index=True
     )
     row_index: int = Field(ge=0)
-    theme: str = Field(max_length=500)
+    theme: str = Field(max_length=THEME_MAX_LENGTH)
     status: TaskStatus = Field(default=TaskStatus.QUEUED, index=True)
     error_message: str | None = Field(default=None, max_length=1000)
     created_at: datetime = Field(default_factory=_now)

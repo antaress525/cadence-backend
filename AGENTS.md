@@ -35,4 +35,3 @@ The stack is a FastAPI back-end driving a Playwright worker (HTML parsed with Se
 
 - `fastapi[standard]` is installed, which provides the `fastapi` CLI (`fastapi dev`, `fastapi run`).
 - The ASGI app is `app` in `main.py`; `fastapi dev` and `uvicorn main:app` both work as alternatives to `uv run main.py`.
-- Load the `fastapi` skill before writing API code. It lives at `.agents/skills/fastapi` as a real directory whose `SKILL.md` and `references/*.md` link to the installed package; OpenCode does not discover a skill when the skill directory itself is a symlink. It contains current FastAPI practices (e.g. `Annotated` dependencies, `EventSourceResponse` for SSE).

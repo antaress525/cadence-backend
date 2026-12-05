@@ -85,6 +85,102 @@ La réponse contient `items`, `total`, `page` et `pages` ; chaque page contient
 `SUCCESS` ou `ERROR`. Les caractères `%` et `_` de `search` sont traités
 littéralement. Renvoie `404` si le lot n'existe pas.
 
+### Exécution Playwright
+
+Installez d'abord Chromium (une seule fois) :
+
+```bash
+uv run playwright install chromium
+```
+
+Sur Linux, si Chromium signale des bibliothèques système manquantes, utilisez
+`uv run playwright install --with-deps chromium` (les droits administrateur
+peuvent être demandés).
+
+Lancez ensuite un lot. Le worker ouvre un navigateur, se connecte au profil
+persistant et traite les tâches `QUEUED` une par une, dans l'ordre des lignes :
+
+```bash
+# Démarre le lot (réponse 202 immédiate, traitement en arrière-plan)
+curl -X POST http://127.0.0.1:8000/batches/1/run
+
+# Remet aussi les tâches ERROR dans la file avant de démarrer
+curl -X POST "http://127.0.0.1:8000/batches/1/run?retry_errors=true"
+
+# Demande un arrêt : la tâche en cours est remise en QUEUED et le lot
+# repasse en PENDING pour pouvoir être repris plus tard
+curl -X POST http://127.0.0.1:8000/batches/1/stop
+
+# État du worker (lot, tâche et nombre de tâches traitées)
+curl http://127.0.0.1:8000/runner
+```
+
+Un seul lot tourne à la fois, car un seul profil de navigateur est utilisé.
+`POST /batches/{id}/run` renvoie :
+
+- `202` avec `batch_id`, `status`, `queued_tasks` et `retried_errors` quand le
+  lot est accepté ;
+- `409` si un autre lot tourne déjà ou s'il ne reste aucune tâche en attente
+  (le message indique `retry_errors=true` lorsque seules des erreurs restent) ;
+- `422` si le squelette du prompt ne contient pas le marqueur
+  `XXXXXXXXXXXXXXXXXXXXXXX`.
+
+Pendant le développement, la fenêtre Playwright s'ouvre par défaut
+(`CADENCE_HEADLESS=false`). Connectez-vous manuellement à DeepSeek lors du
+premier lancement ; le profil persistant enregistre la session. Le worker
+attend ensuite `CADENCE_LOGIN_TIMEOUT_SECONDS` au maximum. Une fois la
+session enregistrée, vous pouvez passer en mode sans fenêtre :
+
+```bash
+CADENCE_HEADLESS=true uv run main.py
+```
+
+Pour chaque tâche, le worker ouvre un **nouveau chat** (navigation vers la
+racine de DeepSeek), remplace le marqueur par le thème, envoie le prompt,
+attend que le texte de la réponse soit stable, puis extrait les blocs HTML
+avec Selectolax. La tâche passe en `SUCCESS` et sa réponse est enregistrée
+dans `article_responses`. Une erreur isole la tâche en `ERROR` et le worker
+continue avec la suivante. Après trois échecs consécutifs, il s'arrête et le
+lot passe `FAILED` pour éviter une boucle d'erreurs ; les tâches restantes
+demeurent `QUEUED`. Les compteurs du lot (`completed_count`, `failed_count`)
+sont recalculés depuis la base. En fin de traitement, le lot passe
+`COMPLETED` s'il reste au moins un article réussi, `FAILED` si toutes les
+tâches ont échoué ou en cas d'erreur fatale (session expirée, navigateur
+injoignable) ; un arrêt manuel le laisse en `PENDING` avec les tâches
+restantes en `QUEUED`.
+
+Entre deux tâches, une pause aléatoire est tirée entre
+`CADENCE_MIN_DELAY_SECONDS` et `CADENCE_MAX_DELAY_SECONDS`. Avec les valeurs
+par défaut (60–90 s) et une génération de 60 à 120 s, comptez environ 2 à
+3 minutes et demie par tâche, soit typiquement 7 à 18 heures pour 200 à
+300 tâches. Pour tester rapidement le flux, mettez les deux bornes à `0` ;
+ajustez-les ensuite selon la durée réelle des générations et le rythme
+souhaité. Augmentez ces bornes si vous visez l'étalement de 24–48 h décrit
+dans le brief.
+
+Si l'application redémarre, les tâches restées `RUNNING` sont remises en
+`QUEUED` et les lots `PROCESSING` inachevés repassent en `PENDING` : il
+suffit de relancer l'endpoint `run` pour reprendre le travail restant.
+
+### Variables d'environnement
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `CADENCE_HEADLESS` | `false` | Ouvre la fenêtre Playwright en développement. |
+| `CADENCE_BROWSER_PROFILE` | `.playwright/deepseek-profile` | Profil persistant (session DeepSeek). |
+| `CADENCE_BROWSER_CHANNEL` | vide | Navigateur installé à utiliser (`chrome`, etc.). Vide = Chromium Playwright. |
+| `CADENCE_SLOW_MO_MS` | `0` | Ralentissement des actions Playwright. |
+| `CADENCE_DEEPSEEK_URL` | `https://chat.deepseek.com/` | Racine de l'interface web. |
+| `CADENCE_LOGIN_TIMEOUT_SECONDS` | `300` | Attente de la connexion manuelle. |
+| `CADENCE_RESPONSE_TIMEOUT_SECONDS` | `600` | Délai maximal d'une génération. |
+| `CADENCE_RESPONSE_STABLE_SECONDS` | `6` | Durée de stabilité du texte avant de considérer la réponse finie. |
+| `CADENCE_MIN_DELAY_SECONDS` | `60` | Pause minimale entre deux tâches. |
+| `CADENCE_MAX_DELAY_SECONDS` | `90` | Pause maximale entre deux tâches. |
+
+Le profil `.playwright/` est ignoré par Git : il contient les cookies de
+connexion DeepSeek et ne doit pas être versionné. Les tests n'ouvrent aucun
+navigateur : ils utilisent un client Playwright simulé.
+
 ### Dates
 
 Les champs de date (`created_at`, `updated_at`, `finished_at`) sont renvoyés

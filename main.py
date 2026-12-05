@@ -1,3 +1,4 @@
+import logging
 import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -8,19 +9,28 @@ from fastapi import FastAPI
 from batches import router as batches_router
 from dashboard import router as dashboard_router
 from database import init_db
+from runner import recover_interrupted_runs, runner
+from runs import router as runs_router
 from tasks import router as tasks_router
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(levelname)s %(name)s: %(message)s",
+    )
     init_db()
+    recover_interrupted_runs()
     yield
+    await runner.shutdown()
 
 
 app = FastAPI(title="Cadence", lifespan=lifespan)
 app.include_router(batches_router)
 app.include_router(dashboard_router)
 app.include_router(tasks_router)
+app.include_router(runs_router)
 
 
 @app.get("/")

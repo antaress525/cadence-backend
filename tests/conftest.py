@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
+from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
@@ -53,8 +54,12 @@ def client(
         yield session
 
     app.dependency_overrides[get_db] = override_get_db
-    # Keep the lifespan's init_db() away from the real cadence.db.
+    # Keep the lifespan and the background worker away from cadence.db.
     monkeypatch.setattr("database.engine", engine)
+    monkeypatch.setattr(
+        "database.SessionLocal",
+        sessionmaker(bind=engine, class_=Session, expire_on_commit=False),
+    )
     try:
         with TestClient(app) as client:
             yield client

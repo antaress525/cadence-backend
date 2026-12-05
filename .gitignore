@@ -17,3 +17,6 @@ wheels/
 *.db-journal
 *.db-wal
 *.db-shm
+
+# Playwright persistent profile (contains DeepSeek login cookies)
+.playwright/

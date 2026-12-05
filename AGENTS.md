@@ -2,7 +2,9 @@
 
 ## Project state
 
-This is an early FastAPI scaffold, not a working product yet. `main.py` defines the ASGI `app` and a minimal `/` route; the `README.md` documents setup, the API and the tests. Tests live in `tests/` and run with `uv run pytest` (in-memory SQLite, no `cadence.db` side effects). Ruff and ty are configured in `pyproject.toml`; there is no CI yet.
+This is a local FastAPI app under construction. `main.py` defines the ASGI `app` and a minimal `/` route; the `README.md` documents setup, the API and the tests. Tests live in `tests/` and run with `uv run pytest` (in-memory SQLite, no `cadence.db` side effects). Ruff and ty are configured in `pyproject.toml`; there is no CI yet.
+
+The batch execution path is now in place: `POST /batches/{id}/run` starts `runner.py`, which drives `deepseek.py` with Playwright through a persistent browser profile, one new chat per task, with random pauses. `runs.py` also exposes `/batches/{id}/stop` and `/runner`. During development the browser is headed unless `CADENCE_HEADLESS=true`.
 
 ## Project brief
 

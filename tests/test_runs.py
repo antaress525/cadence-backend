@@ -36,14 +36,16 @@ class FakeRunner:
 
     def __init__(self) -> None:
         self.started: list[int] = []
+        self.started_tasks: list[int | None] = []
         self.stop_requests: list[int] = []
         self.busy = False
         self.state: RunnerStatus | None = None
 
-    def start(self, batch_id: int) -> None:
+    def start(self, batch_id: int, *, task_id: int | None = None) -> None:
         if self.busy:
             raise BatchAlreadyRunningError
         self.started.append(batch_id)
+        self.started_tasks.append(task_id)
         self.busy = True
         self.state = RunnerStatus(
             batch_id=batch_id,
@@ -545,3 +547,153 @@ def test_recover_interrupted_runs_requeues_tasks_and_batches(
     assert task.status is TaskStatus.QUEUED
     refreshed = _get_batch(session, batch_id)
     assert refreshed.status is BatchStatus.PENDING
+
+
+def test_retry_task_requeues_a_failed_task_and_starts_a_targeted_run(
+    session: Session, client: TestClient
+) -> None:
+    batch = _add_batch(
+        session, statuses=[TaskStatus.ERROR, TaskStatus.SUCCESS]
+    )
+    batch_id = _batch_id(batch)
+    failed = session.exec(
+        select(ArticleTask).where(col(ArticleTask.status) == TaskStatus.ERROR)
+    ).one()
+    assert failed.id is not None
+    failed.error_message = "Ancienne erreur"
+    batch.status = BatchStatus.COMPLETED
+    batch.finished_at = datetime.now(UTC)
+    batch.completed_count = 1
+    batch.failed_count = 1
+    session.add(failed)
+    session.add(batch)
+    session.commit()
+    fake = FakeRunner()
+    _use_fake_runner(fake)
+
+    response = client.post(f"/batches/{batch_id}/tasks/{failed.id}/retry")
+
+    assert response.status_code == 202
+    assert response.json() == {
+        "batch_id": batch_id,
+        "task_id": failed.id,
+        "task_status": "QUEUED",
+        "batch_status": "PROCESSING",
+    }
+    assert fake.started == [batch_id]
+    assert fake.started_tasks == [failed.id]
+    session.expire_all()
+    refreshed_task = _get_task(session, failed.id)
+    assert refreshed_task.status is TaskStatus.QUEUED
+    assert refreshed_task.error_message is None
+    refreshed_batch = _get_batch(session, batch_id)
+    assert refreshed_batch.status is BatchStatus.PROCESSING
+    assert refreshed_batch.finished_at is None
+    assert refreshed_batch.completed_count == 1
+    assert refreshed_batch.failed_count == 0
+
+
+def test_retry_task_is_rejected_while_a_batch_is_running(
+    session: Session, client: TestClient
+) -> None:
+    batch = _add_batch(session, statuses=[TaskStatus.ERROR])
+    batch_id = _batch_id(batch)
+    task = session.exec(select(ArticleTask)).one()
+    assert task.id is not None
+    task.error_message = "Ancienne erreur"
+    session.add(task)
+    session.commit()
+    fake = FakeRunner()
+    fake.busy = True
+    fake.state = RunnerStatus(batch_id=42, started_at=datetime.now(UTC))
+    _use_fake_runner(fake)
+
+    response = client.post(f"/batches/{batch_id}/tasks/{task.id}/retry")
+
+    assert response.status_code == 409
+    assert "42" in response.json()["detail"]
+    assert fake.started == []
+    session.expire_all()
+    refreshed = _get_task(session, task.id)
+    assert refreshed.status is TaskStatus.ERROR
+    assert refreshed.error_message == "Ancienne erreur"
+
+
+def test_retry_task_rejects_a_task_that_is_not_failed(
+    session: Session, client: TestClient
+) -> None:
+    batch = _add_batch(session, statuses=[TaskStatus.SUCCESS])
+    batch_id = _batch_id(batch)
+    task = session.exec(select(ArticleTask)).one()
+    assert task.id is not None
+    fake = FakeRunner()
+    _use_fake_runner(fake)
+
+    response = client.post(f"/batches/{batch_id}/tasks/{task.id}/retry")
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "Seules les tâches en erreur peuvent être relancées."
+    }
+    assert fake.started == []
+
+
+def test_retry_task_returns_404_for_unknown_batch_or_task(
+    session: Session, client: TestClient
+) -> None:
+    batch = _add_batch(session, statuses=[TaskStatus.ERROR])
+    batch_id = _batch_id(batch)
+    task = session.exec(select(ArticleTask)).one()
+    assert task.id is not None
+    _use_fake_runner(FakeRunner())
+
+    response = client.post(f"/batches/999/tasks/{task.id}/retry")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Batch not found"}
+
+    response = client.post(f"/batches/{batch_id}/tasks/999/retry")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Task not found"}
+
+
+def test_worker_runs_only_the_targeted_retry(
+    engine: Engine, session: Session
+) -> None:
+    batch = _add_batch(session, statuses=[TaskStatus.ERROR, TaskStatus.QUEUED])
+    batch_id = _batch_id(batch)
+    failed = session.exec(
+        select(ArticleTask).where(col(ArticleTask.status) == TaskStatus.ERROR)
+    ).one()
+    assert failed.id is not None
+    failed.status = TaskStatus.QUEUED
+    failed.error_message = "Ancienne erreur"
+    session.add(failed)
+    session.commit()
+    fake = FakeClient(["Article relancé"])
+    runner = BatchRunner(
+        settings_factory=_settings,
+        client_factory=lambda _settings: fake,
+        session_factory=lambda: Session(engine),
+    )
+
+    async def scenario() -> None:
+        runner.start(batch_id, task_id=failed.id)
+        await runner.wait()
+
+    asyncio.run(scenario())
+
+    assert fake.prompts == ["Rédige un article sur Thème 0."]
+    session.expire_all()
+    refreshed_task = _get_task(session, failed.id)
+    assert refreshed_task.status is TaskStatus.SUCCESS
+    assert refreshed_task.error_message is None
+    queued = session.exec(
+        select(ArticleTask).where(col(ArticleTask.status) == TaskStatus.QUEUED)
+    ).one()
+    assert queued.row_index == 1
+    article = session.exec(select(ArticleResponse)).one()
+    assert article.content == "Article relancé"
+    refreshed_batch = _get_batch(session, batch_id)
+    assert refreshed_batch.status is BatchStatus.PENDING
+    assert refreshed_batch.completed_count == 1
+    assert refreshed_batch.failed_count == 0

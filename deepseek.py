@@ -209,6 +209,8 @@ class DeepSeekClient:
         }
         if settings.browser_channel:
             options["channel"] = settings.browser_channel
+        if settings.user_agent:
+            options["user_agent"] = settings.user_agent
 
         try:
             self._context = (

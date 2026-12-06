@@ -103,8 +103,8 @@ class BatchRunner:
         """Live state of the current run, if any."""
         return self._status if self.busy else None
 
-    def start(self, batch_id: int) -> None:
-        """Start processing a batch in the current event loop."""
+    def start(self, batch_id: int, *, task_id: int | None = None) -> None:
+        """Start processing a batch, or a single task, in the current loop."""
         if self.busy:
             raise BatchAlreadyRunningError
         settings = self._settings_factory()
@@ -113,9 +113,12 @@ class BatchRunner:
             batch_id=batch_id,
             started_at=datetime.now(UTC),
         )
+        name = f"cadence-batch-{batch_id}"
+        if task_id is not None:
+            name += f"-task-{task_id}"
         self._runner_task = asyncio.create_task(
-            self._run(batch_id, settings),
-            name=f"cadence-batch-{batch_id}",
+            self._run(batch_id, settings, task_id=task_id),
+            name=name,
         )
 
     def request_stop(self) -> bool:
@@ -148,14 +151,20 @@ class BatchRunner:
         except asyncio.CancelledError:
             pass
 
-    async def _run(self, batch_id: int, settings: Settings) -> None:
+    async def _run(
+        self,
+        batch_id: int,
+        settings: Settings,
+        *,
+        task_id: int | None = None,
+    ) -> None:
         fatal_error: str | None = None
         consecutive_errors = 0
         try:
             client = self._client_factory(settings)
             async with client:
                 while not self._should_stop():
-                    work = self._claim_next_task(batch_id)
+                    work = self._claim_next_task(batch_id, task_id=task_id)
                     if work is None:
                         break
                     self._update_status(task_id=work.id)
@@ -215,6 +224,10 @@ class BatchRunner:
                             )
 
                     self._refresh_batch_counts(batch_id)
+                    if task_id is not None:
+                        # A targeted retry must not pick up the batch's other
+                        # queued tasks.
+                        break
                     if self._should_stop():
                         break
                     if not self._has_queued_tasks(batch_id):
@@ -265,18 +278,23 @@ class BatchRunner:
                 return
             await asyncio.sleep(min(1.0, remaining))
 
-    def _claim_next_task(self, batch_id: int) -> TaskWork | None:
+    def _claim_next_task(
+        self, batch_id: int, *, task_id: int | None = None
+    ) -> TaskWork | None:
         with self._session_factory() as session:
             batch = session.get(GenerationBatch, batch_id)
             if batch is None:
                 return None
+            statement = select(ArticleTask).where(
+                col(ArticleTask.generation_batch_id) == batch_id,
+                col(ArticleTask.status) == TaskStatus.QUEUED,
+            )
+            if task_id is not None:
+                statement = statement.where(col(ArticleTask.id) == task_id)
             task = session.exec(
-                select(ArticleTask)
-                .where(
-                    col(ArticleTask.generation_batch_id) == batch_id,
-                    col(ArticleTask.status) == TaskStatus.QUEUED,
+                statement.order_by(
+                    col(ArticleTask.row_index), col(ArticleTask.id)
                 )
-                .order_by(col(ArticleTask.row_index), col(ArticleTask.id))
             ).first()
             if task is None or task.id is None:
                 return None

@@ -41,6 +41,7 @@ class Settings:
     headless: bool = False
     browser_profile: Path = Path(".playwright/deepseek-profile")
     browser_channel: str | None = None
+    user_agent: str | None = None
     slow_mo_ms: int = 0
     deepseek_url: str = "https://chat.deepseek.com/"
     login_timeout_seconds: float = 300.0
@@ -68,6 +69,7 @@ class Settings:
     def from_env(cls) -> "Settings":
         """Build settings from ``CADENCE_*`` environment variables."""
         channel = os.getenv("CADENCE_BROWSER_CHANNEL", "").strip()
+        user_agent = os.getenv("CADENCE_USER_AGENT", "").strip()
         return cls(
             # The window stays open by default so the first login can be done
             # manually. Set CADENCE_HEADLESS=true once the profile is saved.
@@ -79,6 +81,7 @@ class Settings:
                 )
             ).expanduser(),
             browser_channel=channel or None,
+            user_agent=user_agent or None,
             slow_mo_ms=_env_int("CADENCE_SLOW_MO_MS", 0),
             deepseek_url=os.getenv(
                 "CADENCE_DEEPSEEK_URL", "https://chat.deepseek.com/"

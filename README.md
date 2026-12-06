@@ -85,6 +85,18 @@ La réponse contient `items`, `total`, `page` et `pages` ; chaque page contient
 `SUCCESS` ou `ERROR`. Les caractères `%` et `_` de `search` sont traités
 littéralement. Renvoie `404` si le lot n'existe pas.
 
+Pour relancer une tâche en erreur, une fois qu'aucun lot ne tourne :
+
+```bash
+curl -X POST http://127.0.0.1:8000/batches/1/tasks/42/retry
+```
+
+L'endpoint remet la tâche en `QUEUED`, efface son message d'erreur et démarre
+le worker pour **cette tâche uniquement**, sans toucher aux autres tâches en
+attente du lot. Il renvoie `202` avec `batch_id`, `task_id`, `task_status` et
+`batch_status`. Renvoie `404` si le lot ou la tâche n'existe pas, `409` si un
+lot est déjà en cours d'exécution ou si la tâche n'est pas en `ERROR`.
+
 ### Exécution Playwright
 
 Installez d'abord Chromium (une seule fois) :
@@ -169,6 +181,7 @@ suffit de relancer l'endpoint `run` pour reprendre le travail restant.
 | `CADENCE_HEADLESS` | `false` | Ouvre la fenêtre Playwright en développement. |
 | `CADENCE_BROWSER_PROFILE` | `.playwright/deepseek-profile` | Profil persistant (session DeepSeek). |
 | `CADENCE_BROWSER_CHANNEL` | vide | Navigateur installé à utiliser (`chrome`, etc.). Vide = Chromium Playwright. |
+| `CADENCE_USER_AGENT` | vide | User-agent envoyé par le navigateur. Vide = valeur par défaut de Chromium/Playwright. |
 | `CADENCE_SLOW_MO_MS` | `0` | Ralentissement des actions Playwright. |
 | `CADENCE_DEEPSEEK_URL` | `https://chat.deepseek.com/` | Racine de l'interface web. |
 | `CADENCE_LOGIN_TIMEOUT_SECONDS` | `300` | Attente de la connexion manuelle. |

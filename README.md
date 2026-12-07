@@ -174,6 +174,66 @@ Si l'application redémarre, les tâches restées `RUNNING` sont remises en
 `QUEUED` et les lots `PROCESSING` inachevés repassent en `PENDING` : il
 suffit de relancer l'endpoint `run` pour reprendre le travail restant.
 
+### Suivi en temps réel (WebSocket)
+
+`GET /runner` reste disponible pour un rafraîchissement ponctuel, mais le
+suivi continu passe par un WebSocket :
+
+```
+ws://127.0.0.1:8000/ws/runner
+```
+
+À la connexion, le serveur envoie immédiatement un instantané de l'état
+courant, puis un nouvel instantané **complet** à chaque changement :
+
+```json
+{
+  "type": "runner_state",
+  "busy": true,
+  "batch_id": 3,
+  "batch_status": "PROCESSING",
+  "phase": "generating",
+  "started_at": "2026-12-06T10:00:00+00:00",
+  "elapsed_seconds": 1830,
+  "processed_tasks": 12,
+  "total_tasks": 250,
+  "completed_tasks": 11,
+  "failed_tasks": 1,
+  "current_task": { "id": 42, "row_index": 12, "theme": "…" },
+  "pause_until": null
+}
+```
+
+- `phase` vaut `starting`, `generating`, `between`, `waiting` (pause
+  aléatoire en cours, avec `pause_until`), `stopping` (arrêt demandé) ou
+  `finished` (dernier message, `busy` passe à `false`) ;
+- `current_task` est `null` hors génération ; `pause_until` permet d'afficher
+  un compte à rebours avant la tâche suivante ;
+- `total_tasks` et les compteurs viennent de la base, recalculés après chaque
+  tâche ;
+- pendant les longues pauses, un message `{"type": "keepalive"}` est envoyé
+  toutes les 25 s pour détecter une connexion morte.
+
+Comme chaque message contient l'état complet, un client qui se reconnecte
+reçoit tout de suite l'état courant, sans rejouer d'événements. Exemple
+minimal en JavaScript :
+
+```js
+function watchRunner(onState) {
+  const socket = new WebSocket("ws://127.0.0.1:8000/ws/runner");
+  socket.onmessage = (event) => {
+    const message = JSON.parse(event.data);
+    if (message.type === "runner_state") onState(message);
+  };
+  socket.onclose = () => setTimeout(() => watchRunner(onState), 2000);
+}
+```
+
+Le front peut ainsi afficher un spinner sur la ligne du lot dont
+`batch_id === state.batch_id` quand `busy` est vrai, une barre de progression
+`(completed_tasks + failed_tasks) / total_tasks`, le thème en cours et le
+temps restant avant la prochaine tâche.
+
 ### Variables d'environnement
 
 | Variable | Défaut | Rôle |

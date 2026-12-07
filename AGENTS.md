@@ -6,6 +6,8 @@ This is a local FastAPI app under construction. `main.py` defines the ASGI `app`
 
 The batch execution path is now in place: `POST /batches/{id}/run` starts `runner.py`, which drives `deepseek.py` with Playwright through a persistent browser profile, one new chat per task, with random pauses. `runs.py` also exposes `/batches/{id}/stop` and `/runner`. `POST /batches/{id}/tasks/{task_id}/retry` requeues a single failed task and starts a targeted run, only while the worker is idle. During development the browser is headed unless `CADENCE_HEADLESS=true`.
 
+Live progress is pushed over `WS /ws/runner` (`ws.py`): the runner publishes a full JSON snapshot to the in-process `EventBroker` in `events.py` on every state change. Each message is a complete state, so clients simply replace their local state and reconnecting is enough to recover. The REST `/runner` endpoint stays as a point-in-time fallback.
+
 ## Project brief
 
 `project-brief.md` defines the target product: a local FastAPI + Vue.js app that automates ~200–300 DeepSeek web-UI article generations per batch over 24–48h. It must use the official web interface via a persistent browser profile, open a new chat per task, insert random pauses, and persist resumable statuses (`QUEUED`, `RUNNING`, `SUCCESS`, `ERROR`) in the database. Read it before designing features, data models, or the execution flow.

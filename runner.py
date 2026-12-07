@@ -7,13 +7,15 @@ import logging
 import random
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Protocol, cast
 
 from sqlalchemy import func
 from sqlmodel import Session, col, select
 
 from deepseek import DeepSeekClient, DeepSeekError, LoginRequired, RunStopped
+from events import EventBroker
+from events import broker as default_broker
 from models import (
     ArticleResponse,
     ArticleTask,
@@ -62,14 +64,71 @@ def _default_client(settings: Settings) -> DeepSeekClientProtocol:
 class TaskWork:
     id: int
     prompt: str
+    theme: str
+    row_index: int
 
 
 @dataclass(frozen=True)
 class RunnerStatus:
+    """Live state of a run, complete enough to feed the UI as-is.
+
+    ``phase`` moves through ``starting``, ``generating``, ``between``,
+    ``waiting`` (a random pause), ``stopping`` and ``finished``.
+    """
+
     batch_id: int
     started_at: datetime
     processed_tasks: int = 0
     task_id: int | None = None
+    phase: str = "starting"
+    total_tasks: int = 0
+    completed_tasks: int = 0
+    failed_tasks: int = 0
+    task_theme: str | None = None
+    task_row_index: int | None = None
+    pause_until: datetime | None = None
+    batch_status: BatchStatus | None = None
+
+
+def runner_snapshot(
+    status: RunnerStatus | None,
+    *,
+    busy: bool,
+    now: datetime | None = None,
+) -> dict[str, object]:
+    """Build the JSON payload pushed over the WebSocket."""
+    if status is None:
+        return {"type": "runner_state", "busy": False}
+
+    moment = now or datetime.now(UTC)
+    elapsed = max(0, int((moment - status.started_at).total_seconds()))
+    current_task = None
+    if status.task_id is not None:
+        current_task = {
+            "id": status.task_id,
+            "row_index": status.task_row_index,
+            "theme": status.task_theme,
+        }
+
+    return {
+        "type": "runner_state",
+        "busy": busy,
+        "batch_id": status.batch_id,
+        "batch_status": (
+            status.batch_status.value if status.batch_status else None
+        ),
+        "phase": status.phase,
+        "started_at": status.started_at.isoformat(),
+        "elapsed_seconds": elapsed,
+        "processed_tasks": status.processed_tasks,
+        "total_tasks": status.total_tasks,
+        "completed_tasks": status.completed_tasks,
+        "failed_tasks": status.failed_tasks,
+        "current_task": current_task,
+        "pause_until": (
+            status.pause_until.isoformat() if status.pause_until else None
+        ),
+    }
 
 
 class BatchRunner:
@@ -84,11 +143,13 @@ class BatchRunner:
         ] = _default_client,
         session_factory: Callable[[], Session] | None = None,
         rng: random.Random | None = None,
+        broker: EventBroker | None = None,
     ) -> None:
         self._settings_factory = settings_factory
         self._client_factory = client_factory
         self._session_factory = session_factory or _open_session
         self._rng = rng or random.Random()
+        self._broker = broker or default_broker
         self._runner_task: asyncio.Task[None] | None = None
         self._stop_event: asyncio.Event | None = None
         self._status: RunnerStatus | None = None
@@ -102,6 +163,11 @@ class BatchRunner:
     def status(self) -> RunnerStatus | None:
         """Live state of the current run, if any."""
         return self._status if self.busy else None
+
+    @property
+    def last_status(self) -> RunnerStatus | None:
+        """Last known state, kept after the run ends for late clients."""
+        return self._status
 
     def start(self, batch_id: int, *, task_id: int | None = None) -> None:
         """Start processing a batch, or a single task, in the current loop."""
@@ -120,13 +186,29 @@ class BatchRunner:
             self._run(batch_id, settings, task_id=task_id),
             name=name,
         )
+        self._notify()
 
     def request_stop(self) -> bool:
         """Ask the current run to stop at the next safe point."""
         if not self.busy or self._stop_event is None:
             return False
+        self._update_status(phase="stopping")
+        self._notify()
         self._stop_event.set()
         return True
+
+    def _notify(self, *, busy: bool | None = None) -> None:
+        """Publish the current state to WebSocket clients."""
+        try:
+            self._broker.publish(
+                runner_snapshot(
+                    self._status,
+                    busy=self.busy if busy is None else busy,
+                )
+            )
+        except Exception:
+            # A broken listener must never interrupt a batch.
+            logger.exception("Impossible de publier l'état du worker.")
 
     async def wait(self) -> None:
         """Wait for the current run to finish."""
@@ -163,11 +245,20 @@ class BatchRunner:
         try:
             client = self._client_factory(settings)
             async with client:
+                self._refresh_batch_counts(batch_id)
+                self._notify()
                 while not self._should_stop():
                     work = self._claim_next_task(batch_id, task_id=task_id)
                     if work is None:
                         break
-                    self._update_status(task_id=work.id)
+                    self._update_status(
+                        task_id=work.id,
+                        task_theme=work.theme,
+                        task_row_index=work.row_index,
+                        phase="generating",
+                        pause_until=None,
+                    )
+                    self._notify()
                     logger.info(
                         "Batch %s: génération de la tâche %s.",
                         batch_id,
@@ -224,6 +315,13 @@ class BatchRunner:
                             )
 
                     self._refresh_batch_counts(batch_id)
+                    self._update_status(
+                        task_id=None,
+                        task_theme=None,
+                        task_row_index=None,
+                        phase="between",
+                    )
+                    self._notify()
                     if task_id is not None:
                         # A targeted retry must not pick up the batch's other
                         # queued tasks.
@@ -246,13 +344,49 @@ class BatchRunner:
         finally:
             self._requeue_running_tasks(batch_id)
             try:
-                self._finalize_batch(batch_id, fatal_error=fatal_error)
+                finalized = self._finalize_batch(
+                    batch_id, fatal_error=fatal_error
+                )
             except Exception:
                 logger.exception(
                     "Impossible de finaliser l'état du batch %s.", batch_id
                 )
-            self._status = None
+                finalized = None
+            self._finish_status(finalized)
             self._runner_task = None
+
+    def _finish_status(
+        self,
+        finalized: tuple[BatchStatus, dict[TaskStatus, int]] | None,
+    ) -> None:
+        """Publish the final snapshot, then keep it for late connections."""
+        status = self._status
+        if status is None:
+            return
+        batch_status = finalized[0] if finalized else status.batch_status
+        self._status = replace(
+            status,
+            phase="finished",
+            task_id=None,
+            task_theme=None,
+            task_row_index=None,
+            pause_until=None,
+            batch_status=batch_status,
+            total_tasks=(
+                sum(finalized[1].values()) if finalized else status.total_tasks
+            ),
+            completed_tasks=(
+                finalized[1].get(TaskStatus.SUCCESS, 0)
+                if finalized
+                else status.completed_tasks
+            ),
+            failed_tasks=(
+                finalized[1].get(TaskStatus.ERROR, 0)
+                if finalized
+                else status.failed_tasks
+            ),
+        )
+        self._notify(busy=False)
 
     def _should_stop(self) -> bool:
         return self._stop_event is not None and self._stop_event.is_set()
@@ -272,11 +406,20 @@ class BatchRunner:
         )
         loop = asyncio.get_running_loop()
         deadline = loop.time() + delay
-        while not self._should_stop():
-            remaining = deadline - loop.time()
-            if remaining <= 0:
-                return
-            await asyncio.sleep(min(1.0, remaining))
+        self._update_status(
+            phase="waiting",
+            pause_until=datetime.now(UTC) + timedelta(seconds=delay),
+        )
+        self._notify()
+        try:
+            while not self._should_stop():
+                remaining = deadline - loop.time()
+                if remaining <= 0:
+                    return
+                await asyncio.sleep(min(1.0, remaining))
+        finally:
+            self._update_status(phase="between", pause_until=None)
+            self._notify()
 
     def _claim_next_task(
         self, batch_id: int, *, task_id: int | None = None
@@ -303,7 +446,12 @@ class BatchRunner:
             session.add(task)
             session.commit()
             prompt = batch.prompt_template.replace(PROMPT_MARKER, task.theme)
-            return TaskWork(id=task.id, prompt=prompt)
+            return TaskWork(
+                id=task.id,
+                prompt=prompt,
+                theme=task.theme,
+                row_index=task.row_index,
+            )
 
     def _save_success(self, task_id: int, content: str) -> None:
         with self._session_factory() as session:
@@ -375,6 +523,18 @@ class BatchRunner:
             batch.failed_count = counts.get(TaskStatus.ERROR, 0)
             session.add(batch)
             session.commit()
+            # Read before the session closes: tests use sessions that expire
+            # attributes on commit.
+            total = sum(counts.values())
+            completed = batch.completed_count
+            failed = batch.failed_count
+            status = batch.status
+        self._update_status(
+            total_tasks=total,
+            completed_tasks=completed,
+            failed_tasks=failed,
+            batch_status=status,
+        )
 
     def _has_queued_tasks(self, batch_id: int) -> bool:
         with self._session_factory() as session:
@@ -390,11 +550,11 @@ class BatchRunner:
 
     def _finalize_batch(
         self, batch_id: int, *, fatal_error: str | None
-    ) -> None:
+    ) -> tuple[BatchStatus, dict[TaskStatus, int]] | None:
         with self._session_factory() as session:
             batch = session.get(GenerationBatch, batch_id)
             if batch is None:
-                return
+                return None
             counts = task_counts(session, batch_id)
             batch.completed_count = counts.get(TaskStatus.SUCCESS, 0)
             batch.failed_count = counts.get(TaskStatus.ERROR, 0)
@@ -421,6 +581,7 @@ class BatchRunner:
                 batch.finished_at = datetime.now(UTC)
             session.add(batch)
             session.commit()
+            return batch.status, counts
 
 
 def _open_session() -> Session:

@@ -12,6 +12,7 @@ from database import init_db
 from runner import recover_interrupted_runs, runner
 from runs import router as runs_router
 from tasks import router as tasks_router
+from ws import router as ws_router
 
 
 @asynccontextmanager
@@ -31,6 +32,7 @@ app.include_router(batches_router)
 app.include_router(dashboard_router)
 app.include_router(tasks_router)
 app.include_router(runs_router)
+app.include_router(ws_router)
 
 
 @app.get("/")

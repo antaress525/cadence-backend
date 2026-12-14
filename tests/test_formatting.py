@@ -1,10 +1,10 @@
 """Tests for human-readable date formatting."""
 
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
 
-from formatting import format_datetime
+from formatting import format_datetime, format_weekday
 
 MONTHS = [
     "janv.",
@@ -88,3 +88,18 @@ def test_future_values_use_absolute_format() -> None:
     value = now + timedelta(days=2)
 
     assert format_datetime(value, now=now, tz=UTC) == "5 déc. 2026 à 12:00"
+
+
+def test_format_weekday_returns_english_day_names() -> None:
+    # 2026-12-14 is a Monday.
+    days = [date(2026, 12, 14) + timedelta(days=offset) for offset in range(7)]
+
+    assert [format_weekday(day) for day in days] == [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun",
+    ]

@@ -30,6 +30,30 @@ Les compteurs hebdomadaires et mensuels se basent sur `updated_at`, c'est-à-dir
 le moment où la tâche a atteint son statut courant, et sur des semaines ISO
 (du lundi 00:00 UTC au lundi suivant).
 
+Deux endpoints détaillent la semaine en cours et incluent toujours les sept
+jours de la semaine, y compris ceux sans activité :
+
+```bash
+# Nombre d'articles générés avec succès, jour par jour
+curl http://127.0.0.1:8000/dashboard/weekly-tasks
+
+# Part des tâches réussies et échouées
+curl http://127.0.0.1:8000/dashboard/weekly-shares
+```
+
+`/dashboard/weekly-tasks` renvoie `week_start` (lundi), `week_end` (dimanche) et
+`days`, une liste de sept entrées `{date, success}` dans l'ordre du lundi au
+dimanche. `date` est le nom du jour abrégé en trois lettres anglaises (`Mon`,
+`Tue`, `Wed`, `Thu`, `Fri`, `Sat`, `Sun`), fourni par le helper
+`format_weekday` de `formatting.py`, et `success` le nombre d'articles générés
+avec succès ce jour-là (les tâches `ERROR`, `QUEUED` et `RUNNING` ne sont pas
+comptées).
+
+`/dashboard/weekly-shares` renvoie `week_start`, `week_end`, les totaux `total`,
+`success`, `error`, puis `success_share` et `error_share` en pourcentage arrondi
+à une décimale (tous deux à `0.0` quand aucune tâche n'est terminée). Il ne
+compte que les tâches terminées (`SUCCESS` ou `ERROR`).
+
 ### Lots
 
 ```bash

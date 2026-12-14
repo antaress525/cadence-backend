@@ -160,6 +160,100 @@ def test_dashboard_stats_monthly_series(
     }
 
 
+def _current_week_start() -> datetime:
+    now = datetime.now(UTC)
+    monday = now - timedelta(days=now.weekday())
+    return monday.replace(hour=12, minute=0, second=0, microsecond=0)
+
+
+def test_weekly_tasks_lists_successes_per_english_day(
+    session: Session, client: TestClient
+) -> None:
+    monday = _current_week_start()
+
+    _add_batch(
+        session,
+        [
+            (TaskStatus.SUCCESS, monday),
+            (TaskStatus.SUCCESS, monday),
+            (TaskStatus.ERROR, monday),
+            (TaskStatus.RUNNING, monday),
+            (TaskStatus.SUCCESS, monday + timedelta(days=2)),
+            (TaskStatus.SUCCESS, monday - timedelta(days=1)),
+        ],
+        created_at=monday,
+    )
+
+    response = client.get("/dashboard/weekly-tasks")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["week_start"] == monday.date().isoformat()
+    assert (
+        payload["week_end"] == (monday + timedelta(days=6)).date().isoformat()
+    )
+    assert payload["days"] == [
+        {"date": "Mon", "success": 2},
+        {"date": "Tue", "success": 0},
+        {"date": "Wed", "success": 1},
+        {"date": "Thu", "success": 0},
+        {"date": "Fri", "success": 0},
+        {"date": "Sat", "success": 0},
+        {"date": "Sun", "success": 0},
+    ]
+
+
+def test_weekly_tasks_on_empty_database(client: TestClient) -> None:
+    response = client.get("/dashboard/weekly-tasks")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert len(payload["days"]) == 7
+    assert all(day["success"] == 0 for day in payload["days"])
+
+
+def test_weekly_shares_of_finished_tasks(
+    session: Session, client: TestClient
+) -> None:
+    monday = _current_week_start()
+
+    _add_batch(
+        session,
+        [
+            (TaskStatus.SUCCESS, monday),
+            (TaskStatus.SUCCESS, monday + timedelta(days=1)),
+            (TaskStatus.SUCCESS, monday + timedelta(days=3)),
+            (TaskStatus.ERROR, monday + timedelta(days=4)),
+            (TaskStatus.QUEUED, monday),
+            (TaskStatus.ERROR, monday - timedelta(days=1)),
+        ],
+        created_at=monday,
+    )
+
+    response = client.get("/dashboard/weekly-shares")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "week_start": monday.date().isoformat(),
+        "week_end": (monday + timedelta(days=6)).date().isoformat(),
+        "total": 4,
+        "success": 3,
+        "error": 1,
+        "success_share": 75.0,
+        "error_share": 25.0,
+    }
+
+
+def test_weekly_shares_on_empty_database(client: TestClient) -> None:
+    response = client.get("/dashboard/weekly-shares")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["total"] == 0
+    assert payload["success_share"] == 0.0
+    assert payload["error_share"] == 0.0
+
+
 def test_deleting_batch_cascades_tasks_and_responses(
     session: Session,
 ) -> None:

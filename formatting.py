@@ -1,6 +1,6 @@
 """Human-readable date formatting helpers."""
 
-from datetime import UTC, datetime, timedelta, tzinfo
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Annotated
 
 from pydantic import PlainSerializer
@@ -19,6 +19,21 @@ _MONTHS = (
     "nov.",
     "déc.",
 )
+
+_WEEKDAYS = (
+    "Mon",
+    "Tue",
+    "Wed",
+    "Thu",
+    "Fri",
+    "Sat",
+    "Sun",
+)
+
+
+def format_weekday(value: date) -> str:
+    """Three-letter English day name ("Mon"), independent of the locale."""
+    return _WEEKDAYS[value.weekday()]
 
 
 def _localize(value: datetime, tz: tzinfo | None) -> datetime:

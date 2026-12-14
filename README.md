@@ -54,6 +54,26 @@ comptées).
 à une décimale (tous deux à `0.0` quand aucune tâche n'est terminée). Il ne
 compte que les tâches terminées (`SUCCESS` ou `ERROR`).
 
+### Heatmap calendaire
+
+```bash
+# Activité jour par jour de l'année en cours
+curl http://127.0.0.1:8000/dashboard/heatmap
+
+# Année précise (entre 2000 et 2100)
+curl "http://127.0.0.1:8000/dashboard/heatmap?year=2025"
+```
+
+`/dashboard/heatmap` renvoie `year`, `start_date` (1er janvier), `end_date`
+(31 décembre), `max_success` (record journalier de l'année), `total_success`,
+`total_error` et `days`. `days` contient **tous** les jours de l'année, y
+compris ceux sans activité, dans l'ordre chronologique : chaque entrée expose
+`date` (`YYYY-MM-DD`), `success`, `error`, `total` (`success + error`) et
+`level`, une intensité de `0` (aucun succès) à `4` calculée relativement au
+`max_success` de l'année (≤ 25 %, ≤ 50 %, ≤ 75 %, puis au-delà). Le front peut
+donc colorer chaque case avec `level` et afficher les détails au survol avec les
+compteurs. Les jours sont découpés en UTC, comme le reste du dashboard.
+
 ### Lots
 
 ```bash

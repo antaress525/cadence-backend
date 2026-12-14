@@ -1,5 +1,6 @@
 """Tests for the dashboard statistics endpoint."""
 
+from calendar import isleap
 from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
@@ -252,6 +253,112 @@ def test_weekly_shares_on_empty_database(client: TestClient) -> None:
     assert payload["total"] == 0
     assert payload["success_share"] == 0.0
     assert payload["error_share"] == 0.0
+
+
+def test_heatmap_lists_every_day_of_the_year(
+    session: Session, client: TestClient
+) -> None:
+    year = datetime.now(UTC).year
+    busy_day = datetime(year, 1, 2, 9, tzinfo=UTC)
+    quiet_day = datetime(year, 1, 4, 18, tzinfo=UTC)
+
+    _add_batch(
+        session,
+        [
+            (TaskStatus.SUCCESS, busy_day),
+            (TaskStatus.SUCCESS, busy_day),
+            (TaskStatus.SUCCESS, busy_day),
+            (TaskStatus.SUCCESS, busy_day),
+            (TaskStatus.ERROR, busy_day),
+            (TaskStatus.SUCCESS, quiet_day),
+            (TaskStatus.ERROR, quiet_day),
+            (TaskStatus.QUEUED, quiet_day),
+            # Another year must not leak into the calendar.
+            (TaskStatus.SUCCESS, datetime(year - 1, 1, 2, tzinfo=UTC)),
+        ],
+        created_at=busy_day,
+    )
+
+    response = client.get("/dashboard/heatmap")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["year"] == year
+    assert payload["start_date"] == f"{year}-01-01"
+    assert payload["end_date"] == f"{year}-12-31"
+    assert payload["max_success"] == 4
+    assert payload["total_success"] == 5
+    assert payload["total_error"] == 2
+    assert len(payload["days"]) == (366 if isleap(year) else 365)
+
+    days = {day["date"]: day for day in payload["days"]}
+    assert days[f"{year}-01-02"] == {
+        "date": f"{year}-01-02",
+        "success": 4,
+        "error": 1,
+        "total": 5,
+        "level": 4,
+    }
+    assert days[f"{year}-01-03"] == {
+        "date": f"{year}-01-03",
+        "success": 0,
+        "error": 0,
+        "total": 0,
+        "level": 0,
+    }
+    assert days[f"{year}-01-04"] == {
+        "date": f"{year}-01-04",
+        "success": 1,
+        "error": 1,
+        "total": 2,
+        "level": 1,
+    }
+
+
+def test_heatmap_accepts_a_year_parameter(
+    session: Session, client: TestClient
+) -> None:
+    year = datetime.now(UTC).year - 1
+    moment = datetime(year, 6, 15, 12, tzinfo=UTC)
+
+    _add_batch(
+        session,
+        [(TaskStatus.SUCCESS, moment)],
+        created_at=moment,
+    )
+
+    response = client.get(f"/dashboard/heatmap?year={year}")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["year"] == year
+    assert payload["start_date"] == f"{year}-01-01"
+    assert payload["end_date"] == f"{year}-12-31"
+    assert payload["max_success"] == 1
+    assert payload["total_success"] == 1
+    assert payload["total_error"] == 0
+
+    days = {day["date"]: day for day in payload["days"]}
+    assert days[f"{year}-06-15"]["success"] == 1
+    assert days[f"{year}-06-15"]["level"] == 4
+    assert days[f"{year}-06-16"]["level"] == 0
+
+
+def test_heatmap_on_empty_database(client: TestClient) -> None:
+    response = client.get("/dashboard/heatmap")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["max_success"] == 0
+    assert payload["total_success"] == 0
+    assert payload["total_error"] == 0
+    assert all(day["level"] == 0 for day in payload["days"])
+
+
+def test_heatmap_rejects_an_out_of_range_year(client: TestClient) -> None:
+    response = client.get("/dashboard/heatmap?year=1800")
+
+    assert response.status_code == 422
 
 
 def test_deleting_batch_cascades_tasks_and_responses(

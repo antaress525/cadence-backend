@@ -1,9 +1,9 @@
 """Aggregated statistics for the dashboard."""
 
 from datetime import UTC, date, datetime, timedelta
-from typing import cast
+from typing import Annotated, cast
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel
 from sqlalchemy import extract, func
 from sqlmodel import Session, col, select
@@ -61,6 +61,28 @@ class WeeklyTaskShares(BaseModel):
     error_share: float
 
 
+class HeatmapDay(BaseModel):
+    """Activity of one UTC day in the heatmap calendar."""
+
+    date: date
+    success: int
+    error: int
+    total: int
+    level: int
+
+
+class HeatmapCalendar(BaseModel):
+    """Daily activity for one year, ready to render as a calendar heatmap."""
+
+    year: int
+    start_date: date
+    end_date: date
+    max_success: int
+    total_success: int
+    total_error: int
+    days: list[HeatmapDay]
+
+
 class DashboardStats(BaseModel):
     total_tasks: DashboardMetric
     successful_tasks: DashboardMetric
@@ -105,6 +127,20 @@ def _evolution(current: int, previous: int) -> float | None:
 def _share(count: int, total: int) -> float:
     """Percentage of ``total`` represented by ``count``, rounded to 1 digit."""
     return round(count / total * 100, 1) if total else 0.0
+
+
+def _heatmap_level(count: int, maximum: int) -> int:
+    """Intensity from 0 (no activity) to 4, relative to the yearly maximum."""
+    if count <= 0 or maximum <= 0:
+        return 0
+    ratio = count / maximum
+    if ratio <= 0.25:
+        return 1
+    if ratio <= 0.5:
+        return 2
+    if ratio <= 0.75:
+        return 3
+    return 4
 
 
 def _finished_by_day(
@@ -256,4 +292,57 @@ def get_weekly_shares(session: SessionDep) -> WeeklyTaskShares:
         error=error,
         success_share=_share(success, total),
         error_share=_share(error, total),
+    )
+
+
+@router.get("/heatmap")
+def get_heatmap_calendar(
+    session: SessionDep,
+    year: Annotated[int | None, Query(ge=2000, le=2100)] = None,
+) -> HeatmapCalendar:
+    """Successful articles per day for ``year`` (current year by default).
+
+    Every day of the year is returned, including days without activity, so the
+    front-end can render a complete calendar without filling gaps itself. The
+    intensity ``level`` (0-4) is relative to the busiest day of the year and is
+    based on the number of successful articles.
+    """
+    target_year = year if year is not None else datetime.now(UTC).year
+    start = datetime(target_year, 1, 1, tzinfo=UTC)
+    end = datetime(target_year + 1, 1, 1, tzinfo=UTC)
+    counts = _finished_by_day(session, start, end)
+    max_success = max(
+        (day.get(TaskStatus.SUCCESS, 0) for day in counts.values()), default=0
+    )
+
+    days: list[HeatmapDay] = []
+    total_success = 0
+    total_error = 0
+    current = start.date()
+    last_day = (end - timedelta(days=1)).date()
+    while current <= last_day:
+        day_counts = counts.get(current, {})
+        success = day_counts.get(TaskStatus.SUCCESS, 0)
+        error = day_counts.get(TaskStatus.ERROR, 0)
+        total_success += success
+        total_error += error
+        days.append(
+            HeatmapDay(
+                date=current,
+                success=success,
+                error=error,
+                total=success + error,
+                level=_heatmap_level(success, max_success),
+            )
+        )
+        current += timedelta(days=1)
+
+    return HeatmapCalendar(
+        year=target_year,
+        start_date=start.date(),
+        end_date=last_day,
+        max_success=max_success,
+        total_success=total_success,
+        total_error=total_error,
+        days=days,
     )

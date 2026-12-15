@@ -12,7 +12,7 @@ from fastapi import (
     Query,
     UploadFile,
 )
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, computed_field
 from sqlalchemy import func
 from sqlmodel import col, select
 
@@ -43,6 +43,13 @@ class BatchSummary(BaseModel):
     created_at: HumanDateTime
     updated_at: HumanDateTime
     finished_at: HumanDateTimeOptional
+
+    @computed_field
+    @property
+    def name(self) -> str:
+        """File name without its extension, with a capitalised first letter."""
+        stem = PurePath(self.file_name).stem
+        return stem[:1].upper() + stem[1:]
 
 
 class BatchDetail(BatchSummary):

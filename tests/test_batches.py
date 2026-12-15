@@ -87,6 +87,7 @@ def test_list_batches_paginates_newest_first(
     assert [item["id"] for item in payload["items"]] == [
         batch.id for batch in batches[:20]
     ]
+    assert payload["items"][0]["name"] == "Lot_00"
     assert "prompt_template" not in payload["items"][0]
 
     response = client.get("/batches", params={"page": 2})
@@ -95,6 +96,17 @@ def test_list_batches_paginates_newest_first(
     assert [item["id"] for item in response.json()["items"]] == [
         batches[20].id
     ]
+
+
+def test_list_batches_derives_name_from_file_name(
+    session: Session, client: TestClient
+) -> None:
+    _add_batch(session, "planning_editorial.xlsx")
+
+    response = client.get("/batches")
+
+    assert response.status_code == 200
+    assert response.json()["items"][0]["name"] == "Planning_editorial"
 
 
 def test_list_batches_searches_file_name_case_insensitively(
@@ -136,6 +148,7 @@ def test_get_batch_returns_prompt_template(
     payload = response.json()
     assert payload["id"] == batch.id
     assert payload["file_name"] == "lot.xlsx"
+    assert payload["name"] == "Lot"
     assert payload["prompt_template"] == "Modèle de prompt"
     assert payload["created_at"] == "à l'instant"
     assert payload["updated_at"] == "à l'instant"

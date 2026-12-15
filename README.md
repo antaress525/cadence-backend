@@ -108,8 +108,9 @@ La requête est limitée à 10 Mio, avec un seul fichier et un seul champ texte
 
 `GET /batches` accepte `page` (défaut 1) et `search` (nom de fichier,
 insensible à la casse). Chaque page contient 20 lots. La réponse contient
-`items`, `total`, `page` et `pages`. Les caractères `%` et `_` de `search` sont
-traités littéralement.
+`items`, `total`, `page` et `pages`. Chaque lot expose aussi `name`, dérivé de
+`file_name` sans son extension et avec une majuscule initiale. Les caractères
+`%` et `_` de `search` sont traités littéralement.
 
 ### Tâches d'un lot
 

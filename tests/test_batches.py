@@ -109,6 +109,17 @@ def test_list_batches_derives_name_from_file_name(
     assert response.json()["items"][0]["name"] == "Planning_editorial"
 
 
+def test_list_batches_lowercases_every_letter_after_the_first(
+    session: Session, client: TestClient
+) -> None:
+    _add_batch(session, "Taches_Janvier.xlsx")
+
+    response = client.get("/batches")
+
+    assert response.status_code == 200
+    assert response.json()["items"][0]["name"] == "Taches_janvier"
+
+
 def test_list_batches_searches_file_name_case_insensitively(
     session: Session, client: TestClient
 ) -> None:
@@ -150,8 +161,8 @@ def test_get_batch_returns_prompt_template(
     assert payload["file_name"] == "lot.xlsx"
     assert payload["name"] == "Lot"
     assert payload["prompt_template"] == "Modèle de prompt"
-    assert payload["created_at"] == "à l'instant"
-    assert payload["updated_at"] == "à l'instant"
+    assert payload["created_at"] == "just now"
+    assert payload["updated_at"] == "just now"
     assert payload["finished_at"] is None
 
 

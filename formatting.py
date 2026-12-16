@@ -6,18 +6,18 @@ from typing import Annotated
 from pydantic import PlainSerializer
 
 _MONTHS = (
-    "janv.",
-    "févr.",
-    "mars",
-    "avr.",
-    "mai",
-    "juin",
-    "juil.",
-    "août",
-    "sept.",
-    "oct.",
-    "nov.",
-    "déc.",
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
 )
 
 _WEEKDAYS = (
@@ -47,7 +47,7 @@ def _localize(value: datetime, tz: tzinfo | None) -> datetime:
 
 def _absolute(moment: datetime) -> str:
     month = _MONTHS[moment.month - 1]
-    return f"{moment.day} {month} {moment.year} à {moment:%H:%M}"
+    return f"{moment.day} {month} {moment.year} at {moment:%H:%M}"
 
 
 def format_datetime(
@@ -56,10 +56,10 @@ def format_datetime(
     now: datetime | None = None,
     tz: tzinfo | None = None,
 ) -> str:
-    """Format a datetime for display in French.
+    """Format a datetime for display in English.
 
-    Recent values are relative ("il y a 5 minutes", "hier à 14:30"). Older
-    values are absolute with an abbreviated month ("2 déc. 2025 à 14:30").
+    Recent values are relative ("5 minutes ago", "yesterday at 14:30"). Older
+    values are absolute with an abbreviated month ("2 Dec 2025 at 14:30").
     Naive datetimes are treated as UTC and converted to ``tz`` (local time by
     default).
     """
@@ -70,21 +70,21 @@ def format_datetime(
     if delta < timedelta(0):
         return _absolute(moment)
     if delta < timedelta(minutes=1):
-        return "à l'instant"
+        return "just now"
     if delta < timedelta(hours=1):
         minutes = int(delta.total_seconds() // 60)
         unit = "minute" if minutes == 1 else "minutes"
-        return f"il y a {minutes} {unit}"
+        return f"{minutes} {unit} ago"
     if delta < timedelta(hours=24):
         hours = int(delta.total_seconds() // 3600)
-        unit = "heure" if hours == 1 else "heures"
-        return f"il y a {hours} {unit}"
+        unit = "hour" if hours == 1 else "hours"
+        return f"{hours} {unit} ago"
     if moment.date() == (reference - timedelta(days=1)).date():
-        return f"hier à {moment:%H:%M}"
+        return f"yesterday at {moment:%H:%M}"
     if delta < timedelta(days=7):
         days = delta.days
-        unit = "jour" if days == 1 else "jours"
-        return f"il y a {days} {unit}"
+        unit = "day" if days == 1 else "days"
+        return f"{days} {unit} ago"
     return _absolute(moment)
 
 

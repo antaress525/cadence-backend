@@ -4,7 +4,7 @@ import logging
 from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, HTTPException, Path, Query
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, computed_field
 from sqlalchemy import func
 from sqlalchemy.orm import selectinload
 from sqlmodel import col, select
@@ -31,6 +31,12 @@ class TaskResponse(BaseModel):
     id: int
     content: str
     created_at: HumanDateTime
+
+    @computed_field
+    @property
+    def word_count(self) -> int:
+        """Number of whitespace-separated words in the generated article."""
+        return len(self.content.split())
 
 
 class TaskSummary(BaseModel):

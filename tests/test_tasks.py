@@ -91,8 +91,8 @@ def test_list_batch_tasks_returns_only_that_batch_in_row_order(
         third.id,
     ]
     assert [task["row_index"] for task in payload["items"]] == [0, 1, 2]
-    assert payload["items"][0]["created_at"] == "à l'instant"
-    assert payload["items"][0]["updated_at"] == "à l'instant"
+    assert payload["items"][0]["created_at"] == "just now"
+    assert payload["items"][0]["updated_at"] == "just now"
 
 
 def test_list_batch_tasks_includes_the_generated_response(
@@ -130,7 +130,8 @@ def test_list_batch_tasks_includes_the_generated_response(
     assert payload["items"][0]["response"] == {
         "id": article.id,
         "content": "Un article complet sur le sujet.",
-        "created_at": "à l'instant",
+        "created_at": "just now",
+        "word_count": 6,
     }
     assert payload["items"][1]["response"] is None
 

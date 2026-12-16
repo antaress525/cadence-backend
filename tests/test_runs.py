@@ -373,7 +373,7 @@ def test_runner_state_reports_the_current_run(
         "busy": True,
         "batch_id": 7,
         "task_id": 12,
-        "started_at": "à l'instant",
+        "started_at": "just now",
         "processed_tasks": 3,
     }
 

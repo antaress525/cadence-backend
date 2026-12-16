@@ -71,7 +71,7 @@ def test_create_batch_and_tasks_from_first_sheet(
     assert payload["completed_count"] == 0
     assert payload["failed_count"] == 0
     assert payload["status"] == BatchStatus.PENDING
-    assert payload["created_at"] == "à l'instant"
+    assert payload["created_at"] == "just now"
     assert payload["finished_at"] is None
 
     batch = session.get(GenerationBatch, payload["id"])

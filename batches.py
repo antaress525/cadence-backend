@@ -47,9 +47,9 @@ class BatchSummary(BaseModel):
     @computed_field
     @property
     def name(self) -> str:
-        """File name without its extension, with a capitalised first letter."""
+        """File name without its extension, first letter upper, rest lower."""
         stem = PurePath(self.file_name).stem
-        return stem[:1].upper() + stem[1:]
+        return stem[:1].upper() + stem[1:].lower()
 
 
 class BatchDetail(BatchSummary):

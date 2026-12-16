@@ -109,8 +109,9 @@ La requête est limitée à 10 Mio, avec un seul fichier et un seul champ texte
 `GET /batches` accepte `page` (défaut 1) et `search` (nom de fichier,
 insensible à la casse). Chaque page contient 20 lots. La réponse contient
 `items`, `total`, `page` et `pages`. Chaque lot expose aussi `name`, dérivé de
-`file_name` sans son extension et avec une majuscule initiale. Les caractères
-`%` et `_` de `search` sont traités littéralement.
+`file_name` sans son extension, avec la première lettre en majuscule et toutes
+les suivantes en minuscules (`Taches_Janvier.xlsx` → `Taches_janvier`). Les
+caractères `%` et `_` de `search` sont traités littéralement.
 
 ### Tâches d'un lot
 
@@ -125,10 +126,11 @@ curl "http://127.0.0.1:8000/batches/1/tasks?search=cyber&status=ERROR"
 `GET /batches/{id}/tasks` retourne les tâches du lot, triées par `row_index`.
 La réponse contient `items`, `total`, `page` et `pages` ; chaque page contient
 20 tâches. Chaque tâche expose `response` : la réponse générée
-(`id`, `content`, `created_at`) ou `null` tant qu'aucun article n'existe.
-`search` porte sur `theme` et `status` accepte `QUEUED`, `RUNNING`,
-`SUCCESS` ou `ERROR`. Les caractères `%` et `_` de `search` sont traités
-littéralement. Renvoie `404` si le lot n'existe pas.
+(`id`, `content`, `created_at` pour la date de génération, `word_count` pour le
+nombre de mots) ou `null` tant qu'aucun article n'existe. `search` porte sur
+`theme` et `status` accepte `QUEUED`, `RUNNING`, `SUCCESS` ou `ERROR`. Les
+caractères `%` et `_` de `search` sont traités littéralement. Renvoie `404` si
+le lot n'existe pas.
 
 Pour relancer une tâche en erreur, une fois qu'aucun lot ne tourne :
 
@@ -304,9 +306,9 @@ navigateur : ils utilisent un client Playwright simulé.
 Les champs de date (`created_at`, `updated_at`, `finished_at`) sont renvoyés
 dans un format humain par le helper `format_datetime` de `formatting.py` :
 
-- dates récentes : `il y a 5 minutes`, `il y a 3 heures`, `hier à 14:30`,
-  `il y a 3 jours` ;
-- dates plus anciennes : `2 déc. 2025 à 14:30` (mois abrégés en français).
+- dates récentes : `5 minutes ago`, `3 hours ago`, `yesterday at 14:30`,
+  `3 days ago` ;
+- dates plus anciennes : `2 Dec 2025 at 14:30` (mois abrégés en anglais).
 
 Les dates naïves sont considérées comme UTC puis converties dans le fuseau
 local du serveur.

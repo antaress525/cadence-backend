@@ -100,9 +100,11 @@ Excel (`file`, `.xlsx` ou `.xlsm`) et le squelette de prompt
 (`prompt_template`). Les tâches sont lues dans la **première colonne de la
 première feuille**, sans ligne d'en-tête : chaque cellule non vide devient une
 tâche `QUEUED`, les lignes vides et les autres colonnes sont ignorées. Le
-squelette est stocké sur le lot ; son marqueur `XXXXXXXXXXXXXXXXXXXXXXX` est
-remplacé par le thème de chaque tâche au moment de construire le prompt. Le lot
-est créé avec le statut `PENDING`, et l'endpoint renvoie `201` avec son détail.
+squelette est stocké sur le lot ; il doit contenir le marqueur
+`XXXXXXXXXXXXXXXXXXXXXXX`, remplacé par le thème de chaque tâche au moment de
+construire le prompt. Sans ce marqueur, la création est refusée avec `422`. Le
+lot est créé avec le statut `PENDING`, et l'endpoint renvoie `201` avec son
+détail.
 La requête est limitée à 10 Mio, avec un seul fichier et un seul champ texte
 (1 Mio maximum).
 

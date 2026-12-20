@@ -183,6 +183,26 @@ def test_create_batch_rejects_empty_prompt_template(
     assert response.json() == {"detail": "Le squelette du prompt est vide."}
 
 
+def test_create_batch_rejects_prompt_template_without_marker(
+    session: Session, client: TestClient
+) -> None:
+    response = _post(
+        client,
+        _workbook_bytes([["Tâche"]]),
+        prompt_template="Rédige un article sur {theme}.",
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": (
+            "Le squelette du prompt ne contient pas le marqueur "
+            "XXXXXXXXXXXXXXXXXXXXXXX. Ajoutez-le à l'endroit où le thème "
+            "doit être inséré."
+        )
+    }
+    assert session.exec(select(GenerationBatch)).all() == []
+
+
 def test_create_batch_requires_file_and_prompt_template(
     client: TestClient,
 ) -> None:

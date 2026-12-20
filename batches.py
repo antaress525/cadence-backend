@@ -20,6 +20,7 @@ from database import SessionDep
 from excel import SUPPORTED_SUFFIXES, WorkbookError, extract_themes
 from formatting import HumanDateTime, HumanDateTimeOptional
 from models import ArticleTask, BatchStatus, GenerationBatch
+from runner import PROMPT_MARKER
 from search import ESCAPE, like_pattern
 
 router = APIRouter(prefix="/batches", tags=["batches"])
@@ -135,8 +136,9 @@ def create_batch(
         str,
         Form(
             description=(
-                "Squelette du prompt. Le marqueur XXXXXXXXXXXXXXXXXXXXXXX "
-                "est remplacé par le thème de chaque tâche à la génération."
+                "Squelette du prompt (obligatoire). Le marqueur "
+                "XXXXXXXXXXXXXXXXXXXXXXX est remplacé par le thème de "
+                "chaque tâche à la génération."
             )
         ),
     ],
@@ -160,6 +162,15 @@ def create_batch(
     if not prompt_template.strip():
         raise HTTPException(
             status_code=422, detail="Le squelette du prompt est vide."
+        )
+    if PROMPT_MARKER not in prompt_template:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Le squelette du prompt ne contient pas le marqueur "
+                f"{PROMPT_MARKER}. Ajoutez-le à l'endroit où le thème doit "
+                "être inséré."
+            ),
         )
 
     try:

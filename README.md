@@ -290,7 +290,6 @@ temps restant avant la prochaine tâche.
 | `CADENCE_HEADLESS` | `false` | Ouvre la fenêtre Playwright en développement. |
 | `CADENCE_BROWSER_PROFILE` | `.playwright/deepseek-profile` | Profil persistant (session DeepSeek). |
 | `CADENCE_BROWSER_CHANNEL` | vide | Navigateur installé à utiliser (`chrome`, etc.). Vide = Chromium Playwright. |
-| `CADENCE_USER_AGENT` | vide | User-agent envoyé par le navigateur. Vide = valeur par défaut de Chromium/Playwright. |
 | `CADENCE_SLOW_MO_MS` | `0` | Ralentissement des actions Playwright. |
 | `CADENCE_DEEPSEEK_URL` | `https://chat.deepseek.com/` | Racine de l'interface web. |
 | `CADENCE_LOGIN_TIMEOUT_SECONDS` | `300` | Attente de la connexion manuelle. |

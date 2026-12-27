@@ -93,7 +93,18 @@ curl http://127.0.0.1:8000/batches/1
 
 # Suppression d'un lot et, en cascade, de ses tâches et réponses
 curl -X DELETE http://127.0.0.1:8000/batches/1
+
+# Téléchargement des articles générés du lot en Markdown
+curl -OJ http://127.0.0.1:8000/batches/1/download
 ```
+
+`GET /batches/{id}/download` renvoie un fichier Markdown
+(`text/markdown; charset=utf-8`) nommé d'après le lot (`<Nom>.md`). Il contient
+uniquement le contenu des réponses générées, dans l'ordre des lignes du lot.
+Entre deux articles s'intercalent trois lignes vides, puis trois lignes de 50
+underscores (`_`) ; aucun séparateur n'est ajouté après le dernier article. Si
+aucune tâche n'a encore de réponse, le fichier est vide. Renvoie `404` si le
+lot n'existe pas.
 
 `POST /batches` attend un formulaire `multipart/form-data` avec le fichier
 Excel (`file`, `.xlsx` ou `.xlsm`) et le squelette de prompt

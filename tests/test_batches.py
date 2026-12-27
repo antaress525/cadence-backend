@@ -193,3 +193,67 @@ def test_delete_unknown_batch_returns_404(client: TestClient) -> None:
     response = client.delete("/batches/999")
 
     assert response.status_code == 404
+
+
+SEPARATOR_BLOCK = "\n".join(["_" * 50] * 3)
+
+
+def _add_response(
+    session: Session, task: ArticleTask, content: str
+) -> ArticleResponse:
+    assert task.id is not None
+    response = ArticleResponse(article_task_id=task.id, content=content)
+    session.add(response)
+    session.commit()
+    return response
+
+
+def test_download_batch_formats_articles_in_row_order(
+    session: Session, client: TestClient
+) -> None:
+    batch = _add_batch(session, "articles_janvier.xlsx")
+    other_batch = _add_batch(session, "articles_fevrier.xlsx")
+    first = _add_task(session, batch, row_index=0, status=TaskStatus.SUCCESS)
+    _add_task(session, batch, row_index=1, status=TaskStatus.ERROR)
+    second = _add_task(session, batch, row_index=2, status=TaskStatus.SUCCESS)
+    other = _add_task(
+        session, other_batch, row_index=0, status=TaskStatus.SUCCESS
+    )
+    _add_response(session, first, "Premier article")
+    _add_response(session, second, "Deuxième article")
+    _add_response(session, other, "Autre lot")
+
+    response = client.get(f"/batches/{batch.id}/download")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "text/markdown; charset=utf-8"
+    assert (
+        response.headers["content-disposition"]
+        == 'attachment; filename="Articles_janvier.md"'
+    )
+    assert response.text == (
+        f"Premier article\n\n\n\n{SEPARATOR_BLOCK}\nDeuxième article"
+    )
+
+
+def test_download_batch_without_responses_returns_an_empty_file(
+    session: Session, client: TestClient
+) -> None:
+    batch = _add_batch(session, "lot_vide.xlsx")
+    _add_task(session, batch, row_index=0, status=TaskStatus.QUEUED)
+
+    response = client.get(f"/batches/{batch.id}/download")
+
+    assert response.status_code == 200
+    assert response.content == b""
+    assert (
+        response.headers["content-disposition"]
+        == 'attachment; filename="Lot_vide.md"'
+    )
+
+
+def test_download_unknown_batch_returns_404(client: TestClient) -> None:
+    response = client.get("/batches/999/download")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Batch not found"}

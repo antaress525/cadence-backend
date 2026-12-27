@@ -1,7 +1,9 @@
 """Batch (lot) endpoints."""
 
+import re
 from pathlib import PurePath
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import (
     APIRouter,
@@ -10,6 +12,7 @@ from fastapi import (
     HTTPException,
     Path,
     Query,
+    Response,
     UploadFile,
 )
 from pydantic import BaseModel, ConfigDict, computed_field
@@ -19,7 +22,12 @@ from sqlmodel import col, select
 from database import SessionDep
 from excel import SUPPORTED_SUFFIXES, WorkbookError, extract_themes
 from formatting import HumanDateTime, HumanDateTimeOptional
-from models import ArticleTask, BatchStatus, GenerationBatch
+from models import (
+    ArticleResponse,
+    ArticleTask,
+    BatchStatus,
+    GenerationBatch,
+)
 from runner import PROMPT_MARKER
 from search import ESCAPE, like_pattern
 
@@ -28,6 +36,28 @@ router = APIRouter(prefix="/batches", tags=["batches"])
 PAGE_SIZE = 20
 MAX_REQUEST_BYTES = 10 * 1024 * 1024
 MAX_PROMPT_TEMPLATE_BYTES = 1024 * 1024
+SEPARATOR_LINE = "_" * 50
+ARTICLE_SEPARATOR = "\n\n\n\n" + "\n".join([SEPARATOR_LINE] * 3) + "\n"
+
+
+def batch_display_name(file_name: str) -> str:
+    """File name without its extension, first letter upper, rest lower."""
+    stem = PurePath(file_name).stem
+    return stem[:1].upper() + stem[1:].lower()
+
+
+def _download_disposition(file_name: str) -> str:
+    if file_name.isascii():
+        safe = re.sub(r'["\\\r\n]', "_", file_name)
+        return f'attachment; filename="{safe}"'
+    fallback = re.sub(
+        r"[^A-Za-z0-9._ -]", "_", file_name.encode("ascii", "ignore").decode()
+    )
+    fallback = fallback or "batch.md"
+    return (
+        f'attachment; filename="{fallback}"; '
+        f"filename*=UTF-8''{quote(file_name)}"
+    )
 
 
 class BatchSummary(BaseModel):
@@ -49,8 +79,7 @@ class BatchSummary(BaseModel):
     @property
     def name(self) -> str:
         """File name without its extension, first letter upper, rest lower."""
-        stem = PurePath(self.file_name).stem
-        return stem[:1].upper() + stem[1:].lower()
+        return batch_display_name(self.file_name)
 
 
 class BatchDetail(BatchSummary):
@@ -197,6 +226,33 @@ def create_batch(
     session.flush()
 
     return BatchDetail.model_validate(batch)
+
+
+@router.get("/{batch_id}/download")
+def download_batch(
+    session: SessionDep,
+    batch_id: Annotated[int, Path(ge=1, description="The batch ID.")],
+) -> Response:
+    """Download a batch's generated articles as a single Markdown file."""
+    batch = session.get(GenerationBatch, batch_id)
+    if batch is None:
+        raise HTTPException(status_code=404, detail="Batch not found")
+
+    contents = session.exec(
+        select(ArticleResponse.content)
+        .join(
+            ArticleTask,
+            col(ArticleResponse.article_task_id) == col(ArticleTask.id),
+        )
+        .where(ArticleTask.generation_batch_id == batch_id)
+        .order_by(col(ArticleTask.row_index))
+    ).all()
+    file_name = f"{batch_display_name(batch.file_name)}.md"
+    return Response(
+        content=ARTICLE_SEPARATOR.join(contents),
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": _download_disposition(file_name)},
+    )
 
 
 @router.get("/{batch_id}")

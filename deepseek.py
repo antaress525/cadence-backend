@@ -1,8 +1,10 @@
 """Playwright driver for the DeepSeek web interface.
 
 The browser uses a persistent profile so the first manual login is reused by
-later runs. Each task navigates back to the chat root, which opens a new
-conversation and keeps the account history free of context contamination.
+later runs. That first login happens in a normal, non-automated browser window
+so DeepSeek's captcha accepts user input. Each task navigates back to the chat
+root, which opens a new conversation and keeps the account history free of
+context contamination.
 """
 
 from __future__ import annotations
@@ -25,9 +27,17 @@ from playwright.async_api import (
 )
 from selectolax.lexbor import LexborHTMLParser
 
+from browser import find_system_browser, uses_playwright_channel
+from login import (
+    LoginBrowserCancelled,
+    LoginBrowserError,
+    open_login_browser,
+)
 from settings import Settings
 
 logger = logging.getLogger(__name__)
+
+LOGIN_DETECTION_SECONDS = 15.0
 
 INPUT_SELECTORS = (
     "#chat-input",
@@ -200,6 +210,18 @@ class DeepSeekClient:
         settings.browser_profile.mkdir(parents=True, exist_ok=True)
 
         self._playwright = await async_playwright().start()
+        try:
+            await self._start_context()
+            await self._goto_home()
+            await self._ensure_logged_in(lambda: False)
+        except BaseException:
+            await self.__aexit__(None, None, None)
+            raise
+        return self
+
+    async def _start_context(self) -> None:
+        assert self._playwright is not None
+        settings = self._settings
         options: dict[str, Any] = {
             "user_data_dir": str(settings.browser_profile),
             "headless": settings.headless,
@@ -207,8 +229,18 @@ class DeepSeekClient:
             "viewport": {"width": 1400, "height": 900},
             "args": ["--disable-blink-features=AutomationControlled"],
         }
-        if settings.browser_channel:
-            options["channel"] = settings.browser_channel
+        channel = settings.browser_channel
+        if channel and uses_playwright_channel(channel):
+            options["channel"] = channel
+        elif channel:
+            executable = find_system_browser(channel)
+            if executable is None:
+                raise DeepSeekError(
+                    f"Browser '{channel}' not found. Install it or leave "
+                    "CADENCE_BROWSER_CHANNEL empty to use Playwright's "
+                    "bundled Chromium."
+                )
+            options["executable_path"] = str(executable)
 
         try:
             self._context = (
@@ -217,29 +249,21 @@ class DeepSeekClient:
                 )
             )
         except PlaywrightError as exc:
-            await self._stop_playwright()
+            self._context = None
             raise DeepSeekError(
-                "Impossible de lancer le navigateur Playwright. Vérifiez "
-                "que Chromium est installé avec `uv run playwright install "
+                "Could not launch the Playwright browser. Make sure "
+                "Chromium is installed with `uv run playwright install "
                 "chromium`."
             ) from exc
-        except BaseException:
-            await self._stop_playwright()
-            raise
-
         pages = self._context.pages
-        try:
-            self._page = pages[0] if pages else await self._context.new_page()
-            await self._page.goto(
-                settings.deepseek_url,
-                wait_until="domcontentloaded",
-                timeout=60_000,
-            )
-            await self._ensure_logged_in(lambda: False)
-        except BaseException:
-            await self.__aexit__(None, None, None)
-            raise
-        return self
+        self._page = pages[0] if pages else await self._context.new_page()
+
+    async def _close_context(self) -> None:
+        if self._context is not None:
+            with suppress(PlaywrightError):
+                await self._context.close()
+        self._context = None
+        self._page = None
 
     async def __aexit__(
         self,
@@ -247,12 +271,8 @@ class DeepSeekClient:
         _exc: object,
         _traceback: object,
     ) -> None:
-        if self._context is not None:
-            with suppress(PlaywrightError):
-                await self._context.close()
-            self._context = None
+        await self._close_context()
         await self._stop_playwright()
-        self._page = None
 
     async def _stop_playwright(self) -> None:
         if self._playwright is not None:
@@ -276,6 +296,11 @@ class DeepSeekClient:
         assert self._page is not None
         if should_stop():
             raise RunStopped
+        await self._goto_home()
+        await self._ensure_logged_in(should_stop)
+
+    async def _goto_home(self) -> None:
+        assert self._page is not None
         try:
             await self._page.goto(
                 self._settings.deepseek_url,
@@ -283,46 +308,70 @@ class DeepSeekClient:
                 timeout=60_000,
             )
         except PlaywrightError as exc:
-            raise DeepSeekError(
-                "La navigation vers DeepSeek a échoué."
-            ) from exc
-        await self._ensure_logged_in(should_stop)
+            raise DeepSeekError("Navigation to DeepSeek failed.") from exc
 
-    async def _ensure_logged_in(self, should_stop: Callable[[], bool]) -> None:
-        assert self._page is not None
-        settings = self._settings
-        timeout = settings.login_timeout_seconds
-        if settings.headless:
-            timeout = min(timeout, 15.0)
-
+    async def _wait_for_chat_input(
+        self, should_stop: Callable[[], bool], *, timeout: float
+    ) -> bool:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
-        announced = False
-        while loop.time() < deadline:
+        while True:
             if should_stop():
                 raise RunStopped
             if await self._find_visible(INPUT_SELECTORS) is not None:
-                return
-            if not announced:
-                announced = True
-                if settings.headless:
-                    raise LoginRequired(
-                        "Aucune session DeepSeek valide dans le profil. "
-                        "Lancez une première fois avec "
-                        "CADENCE_HEADLESS=false pour vous connecter."
-                    )
-                logger.warning(
-                    "Connectez-vous à DeepSeek dans la fenêtre ouverte "
-                    "(profil persistant, %s s maximum).",
-                    int(timeout),
-                )
-            await asyncio.sleep(1.0)
+                return True
+            if loop.time() >= deadline:
+                return False
+            await asyncio.sleep(0.5)
 
-        raise LoginRequired(
-            "Connexion à DeepSeek non détectée après "
-            f"{int(timeout)} s. Connectez-vous dans la fenêtre ouverte, "
-            "puis relancez le lot."
+    async def _ensure_logged_in(self, should_stop: Callable[[], bool]) -> None:
+        if await self._wait_for_chat_input(
+            should_stop, timeout=LOGIN_DETECTION_SECONDS
+        ):
+            return
+        if self._settings.headless:
+            raise LoginRequired(
+                "No valid DeepSeek session in the profile. Run once with "
+                "CADENCE_HEADLESS=false to sign in."
+            )
+        await self._login_with_normal_browser(should_stop)
+
+    async def _login_with_normal_browser(
+        self, should_stop: Callable[[], bool]
+    ) -> None:
+        settings = self._settings
+        await self._close_context()
+        logger.warning(
+            "Connexion DeepSeek requise. Un navigateur standard va s'ouvrir "
+            "(profil persistant, %s s maximum). Connectez-vous, résolvez le "
+            "captcha, puis fermez la fenêtre pour poursuivre.",
+            int(settings.login_timeout_seconds),
         )
+        fallback = (
+            self._playwright.chromium.executable_path
+            if self._playwright is not None
+            else None
+        )
+        try:
+            await open_login_browser(
+                settings,
+                should_stop=should_stop,
+                fallback_executable=fallback,
+            )
+        except LoginBrowserCancelled as exc:
+            raise RunStopped from exc
+        except LoginBrowserError as exc:
+            raise LoginRequired(str(exc)) from exc
+
+        await self._start_context()
+        await self._goto_home()
+        if not await self._wait_for_chat_input(
+            should_stop, timeout=LOGIN_DETECTION_SECONDS
+        ):
+            raise LoginRequired(
+                "DeepSeek login not detected after the browser closed. "
+                "Restart the batch to sign in again."
+            )
 
     async def _send_prompt(
         self,
@@ -335,8 +384,8 @@ class DeepSeekClient:
         input_box = await self._find_visible(INPUT_SELECTORS)
         if input_box is None:
             raise LoginRequired(
-                "Le champ de saisie DeepSeek est introuvable ; la session "
-                "a probablement expiré."
+                "The DeepSeek input box could not be found; the session "
+                "has probably expired."
             )
 
         try:
@@ -364,12 +413,11 @@ class DeepSeekClient:
                 return
         except PlaywrightError as exc:
             raise DeepSeekError(
-                "Impossible d'envoyer le prompt à DeepSeek."
+                "Could not send the prompt to DeepSeek."
             ) from exc
 
         raise DeepSeekError(
-            "Le prompt n'a pas pu être envoyé : le champ de saisie est "
-            "resté rempli."
+            "The prompt could not be sent: the input box remained filled."
         )
 
     async def _wait_for_submission(
@@ -412,7 +460,7 @@ class DeepSeekClient:
             state = await self._page.evaluate(ANSWER_STATE_SCRIPT, baseline)
         except PlaywrightError as exc:
             raise DeepSeekError(
-                "Impossible de lire la conversation DeepSeek."
+                "Could not read the DeepSeek conversation."
             ) from exc
         return state
 
@@ -449,8 +497,8 @@ class DeepSeekClient:
                             content = html_to_text(last_html)
                             if not content.strip():
                                 raise DeepSeekError(
-                                    "La génération DeepSeek a produit une "
-                                    "réponse vide."
+                                    "DeepSeek generation produced an "
+                                    "empty response."
                                 )
                             return content
                     else:
@@ -461,7 +509,7 @@ class DeepSeekClient:
             await asyncio.sleep(0.75)
 
         raise DeepSeekError(
-            "DeepSeek n'a pas terminé la génération après "
+            "DeepSeek did not finish generating after "
             f"{int(settings.response_timeout_seconds)} s."
         )
 

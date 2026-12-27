@@ -127,8 +127,8 @@ def create_batch(
         UploadFile,
         File(
             description=(
-                "Classeur Excel (.xlsx ou .xlsm). Les tâches sont lues dans "
-                "la première colonne de la première feuille, sans en-tête."
+                "Excel workbook (.xlsx or .xlsm). Tasks are read from the "
+                "first column of the first sheet, without a header row."
             )
         ),
     ],
@@ -136,9 +136,9 @@ def create_batch(
         str,
         Form(
             description=(
-                "Squelette du prompt (obligatoire). Le marqueur "
-                "XXXXXXXXXXXXXXXXXXXXXXX est remplacé par le thème de "
-                "chaque tâche à la génération."
+                "Prompt template (required). The marker "
+                "XXXXXXXXXXXXXXXXXXXXXXX is replaced by each task's theme "
+                "at generation time."
             )
         ),
     ],
@@ -147,29 +147,29 @@ def create_batch(
     file_name = PurePath(file.filename or "").name
     if not file_name:
         raise HTTPException(
-            status_code=400, detail="Le nom du fichier est manquant."
+            status_code=400, detail="The file name is missing."
         )
     if PurePath(file_name).suffix.lower() not in SUPPORTED_SUFFIXES:
         raise HTTPException(
             status_code=415,
-            detail="Format non pris en charge : utilisez un fichier .xlsx.",
+            detail="Unsupported format: use an .xlsx or .xlsm file.",
         )
     if len(file_name) > 255:
         raise HTTPException(
             status_code=400,
-            detail="Le nom du fichier dépasse 255 caractères.",
+            detail="The file name exceeds 255 characters.",
         )
     if not prompt_template.strip():
         raise HTTPException(
-            status_code=422, detail="Le squelette du prompt est vide."
+            status_code=422, detail="The prompt template is empty."
         )
     if PROMPT_MARKER not in prompt_template:
         raise HTTPException(
             status_code=422,
             detail=(
-                "Le squelette du prompt ne contient pas le marqueur "
-                f"{PROMPT_MARKER}. Ajoutez-le à l'endroit où le thème doit "
-                "être inséré."
+                "The prompt template does not contain the marker "
+                f"{PROMPT_MARKER}. Add it where the theme should be "
+                "inserted."
             ),
         )
 

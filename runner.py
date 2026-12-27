@@ -309,9 +309,9 @@ class BatchRunner:
                         consecutive_errors += 1
                         if consecutive_errors >= MAX_CONSECUTIVE_ERRORS:
                             raise DeepSeekError(
-                                f"{consecutive_errors} échecs consécutifs ; "
-                                "arrêt du lot pour éviter une boucle "
-                                "d'erreurs."
+                                f"{consecutive_errors} consecutive "
+                                "failures; stopping the batch to avoid an "
+                                "error loop."
                             )
 
                     self._refresh_batch_counts(batch_id)
@@ -337,7 +337,7 @@ class BatchRunner:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            fatal_error = f"Erreur inattendue du navigateur : {exc}"
+            fatal_error = f"Unexpected browser error: {exc}"
             logger.exception(
                 "Batch %s interrompu par une erreur inattendue.", batch_id
             )

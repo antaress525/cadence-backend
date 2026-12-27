@@ -107,13 +107,13 @@ _FILE_PREFIXES = [
 ]
 
 _ERROR_MESSAGES = [
-    "Timeout en attendant la fin de génération (120 s).",
-    "Sélecteur introuvable : bouton d'envoi du message.",
-    "Session DeepSeek expirée, reconnexion nécessaire.",
-    "Réponse vide reçue de l'interface.",
-    "Navigation interrompue : net::ERR_NETWORK_CHANGED.",
-    "Limitation temporaire de l'interface, nouvelle tentative échouée.",
-    "Échec du parsing HTML : contenu de réponse introuvable.",
+    "Generation timed out after 120 s.",
+    "Selector not found: message send button.",
+    "DeepSeek session expired, sign-in required.",
+    "Empty response received from the interface.",
+    "Navigation interrupted: net::ERR_NETWORK_CHANGED.",
+    "Temporary interface rate limit, retry failed.",
+    "HTML parsing failed: response content not found.",
 ]
 
 _INTROS = [

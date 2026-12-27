@@ -132,7 +132,7 @@ def test_create_batch_rejects_invalid_workbook(
 
     assert response.status_code == 400
     assert response.json()["detail"] == (
-        "Le fichier Excel est illisible ou corrompu."
+        "The Excel file is unreadable or corrupted."
     )
     assert session.exec(select(GenerationBatch)).all() == []
 
@@ -146,7 +146,7 @@ def test_create_batch_rejects_workbook_without_tasks(
 
     assert response.status_code == 400
     assert response.json()["detail"] == (
-        "Le fichier Excel ne contient aucune tâche dans sa première feuille."
+        "The Excel file contains no tasks in its first sheet."
     )
     assert session.exec(select(GenerationBatch)).all() == []
 
@@ -168,7 +168,7 @@ def test_create_batch_rejects_theme_that_is_too_long(
     response = _post(client, data)
 
     assert response.status_code == 400
-    assert "dépasse la longueur maximale" in response.json()["detail"]
+    assert "exceeds the maximum theme length" in response.json()["detail"]
     assert session.exec(select(GenerationBatch)).all() == []
 
 
@@ -180,7 +180,7 @@ def test_create_batch_rejects_empty_prompt_template(
     )
 
     assert response.status_code == 422
-    assert response.json() == {"detail": "Le squelette du prompt est vide."}
+    assert response.json() == {"detail": "The prompt template is empty."}
 
 
 def test_create_batch_rejects_prompt_template_without_marker(
@@ -195,9 +195,9 @@ def test_create_batch_rejects_prompt_template_without_marker(
     assert response.status_code == 422
     assert response.json() == {
         "detail": (
-            "Le squelette du prompt ne contient pas le marqueur "
-            "XXXXXXXXXXXXXXXXXXXXXXX. Ajoutez-le à l'endroit où le thème "
-            "doit être inséré."
+            "The prompt template does not contain the marker "
+            "XXXXXXXXXXXXXXXXXXXXXXX. Add it where the theme should be "
+            "inserted."
         )
     }
     assert session.exec(select(GenerationBatch)).all() == []

@@ -68,11 +68,7 @@ async def run_batch(
     batch_id: Annotated[int, Path(ge=1, description="The batch ID.")],
     retry_errors: Annotated[
         bool,
-        Query(
-            description=(
-                "Remet les tâches en erreur dans la file avant de lancer."
-            )
-        ),
+        Query(description=("Requeue failed tasks before starting.")),
     ] = False,
 ) -> RunResponse:
     """Start generating the batch's queued tasks in the background."""
@@ -86,8 +82,8 @@ async def run_batch(
         raise HTTPException(
             status_code=409,
             detail=(
-                f"Le lot {current} est déjà en cours d'exécution. "
-                "Un seul lot peut tourner à la fois."
+                f"Batch {current} is already running. "
+                "Only one batch can run at a time."
             ),
         )
 
@@ -95,9 +91,9 @@ async def run_batch(
         raise HTTPException(
             status_code=422,
             detail=(
-                "Le squelette du prompt ne contient pas le marqueur "
-                f"{PROMPT_MARKER}. Ajoutez-le à l'endroit où le thème doit "
-                "être inséré."
+                "The prompt template does not contain the marker "
+                f"{PROMPT_MARKER}. Add it where the theme should be "
+                "inserted."
             ),
         )
 
@@ -122,11 +118,11 @@ async def run_batch(
         errors -= retried
 
     if queued == 0:
-        detail = "Aucune tâche en attente pour ce lot."
+        detail = "No queued tasks for this batch."
         if errors and not retry_errors:
             detail += (
-                " Les tâches en erreur ne sont pas relancées : utilisez "
-                "retry_errors=true pour les remettre dans la file."
+                " Failed tasks are not requeued: use retry_errors=true "
+                "to put them back in the queue."
             )
         raise HTTPException(status_code=409, detail=detail)
 
@@ -151,7 +147,7 @@ async def run_batch(
         session.commit()
         raise HTTPException(
             status_code=409,
-            detail="Un autre lot vient d'être lancé.",
+            detail="Another batch was just started.",
         ) from exc
     except Exception as exc:
         logger.exception("Impossible de démarrer le lot %s.", batch_id)
@@ -160,7 +156,7 @@ async def run_batch(
         session.commit()
         raise HTTPException(
             status_code=500,
-            detail=f"Impossible de démarrer le navigateur : {exc}",
+            detail=f"Could not start the browser: {exc}",
         ) from exc
 
     return RunResponse(
@@ -186,7 +182,7 @@ async def stop_batch(
     if state is None or state.batch_id != batch_id:
         raise HTTPException(
             status_code=409,
-            detail="Ce lot n'est pas en cours d'exécution.",
+            detail="This batch is not running.",
         )
 
     runner.request_stop()

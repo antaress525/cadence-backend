@@ -23,7 +23,7 @@ def extract_themes(data: bytes) -> list[str]:
     is a task, in worksheet order. Blank rows and other columns are ignored.
     """
     if not data:
-        raise WorkbookError("Le fichier Excel est vide.")
+        raise WorkbookError("The Excel file is empty.")
 
     try:
         workbook = load_workbook(BytesIO(data), read_only=True, data_only=True)
@@ -37,12 +37,12 @@ def extract_themes(data: bytes) -> list[str]:
         ValueError,
     ) as exc:
         raise WorkbookError(
-            "Le fichier Excel est illisible ou corrompu."
+            "The Excel file is unreadable or corrupted."
         ) from exc
 
     try:
         if not workbook.worksheets:
-            raise WorkbookError("Le fichier Excel ne contient aucune feuille.")
+            raise WorkbookError("The Excel file contains no sheets.")
         worksheet = workbook.worksheets[0]
         themes: list[str] = []
         rows = worksheet.iter_rows(min_col=1, max_col=1, values_only=True)
@@ -55,8 +55,8 @@ def extract_themes(data: bytes) -> list[str]:
                 continue
             if len(theme) > THEME_MAX_LENGTH:
                 raise WorkbookError(
-                    "La tâche ligne "
-                    f"{row_number} dépasse la longueur maximale du thème."
+                    "Task on row "
+                    f"{row_number} exceeds the maximum theme length."
                 )
             themes.append(theme)
     finally:
@@ -64,7 +64,6 @@ def extract_themes(data: bytes) -> list[str]:
 
     if not themes:
         raise WorkbookError(
-            "Le fichier Excel ne contient aucune tâche "
-            "dans sa première feuille."
+            "The Excel file contains no tasks in its first sheet."
         )
     return themes

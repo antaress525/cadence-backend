@@ -244,7 +244,7 @@ def test_run_batch_rejects_a_batch_without_queued_tasks(
     response = client.post(f"/batches/{batch_id}/run")
 
     assert response.status_code == 409
-    assert "Aucune tâche en attente" in response.json()["detail"]
+    assert "No queued tasks" in response.json()["detail"]
     assert fake.started == []
 
 
@@ -339,9 +339,7 @@ def test_stop_batch_rejects_an_idle_batch(
     response = client.post(f"/batches/{batch_id}/stop")
 
     assert response.status_code == 409
-    assert response.json() == {
-        "detail": "Ce lot n'est pas en cours d'exécution."
-    }
+    assert response.json() == {"detail": "This batch is not running."}
 
 
 def test_runner_state_reports_the_current_run(
@@ -632,9 +630,7 @@ def test_retry_task_rejects_a_task_that_is_not_failed(
     response = client.post(f"/batches/{batch_id}/tasks/{task.id}/retry")
 
     assert response.status_code == 409
-    assert response.json() == {
-        "detail": "Seules les tâches en erreur peuvent être relancées."
-    }
+    assert response.json() == {"detail": "Only failed tasks can be retried."}
     assert fake.started == []
 
 

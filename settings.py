@@ -21,7 +21,7 @@ def _env_float(name: str, default: float) -> float:
     try:
         return float(value)
     except ValueError as exc:
-        raise ValueError(f"{name} doit être un nombre.") from exc
+        raise ValueError(f"{name} must be a number.") from exc
 
 
 def _env_int(name: str, default: int) -> int:
@@ -31,7 +31,7 @@ def _env_int(name: str, default: int) -> int:
     try:
         return int(value)
     except ValueError as exc:
-        raise ValueError(f"{name} doit être un entier.") from exc
+        raise ValueError(f"{name} must be an integer.") from exc
 
 
 @dataclass(frozen=True)
@@ -51,16 +51,16 @@ class Settings:
 
     def __post_init__(self) -> None:
         if self.login_timeout_seconds <= 0:
-            raise ValueError("CADENCE_LOGIN_TIMEOUT_SECONDS doit être > 0.")
+            raise ValueError("CADENCE_LOGIN_TIMEOUT_SECONDS must be > 0.")
         if self.response_timeout_seconds <= 0:
-            raise ValueError("CADENCE_RESPONSE_TIMEOUT_SECONDS doit être > 0.")
+            raise ValueError("CADENCE_RESPONSE_TIMEOUT_SECONDS must be > 0.")
         if self.response_stable_seconds < 0:
-            raise ValueError("CADENCE_RESPONSE_STABLE_SECONDS doit être >= 0.")
+            raise ValueError("CADENCE_RESPONSE_STABLE_SECONDS must be >= 0.")
         if self.min_delay_seconds < 0 or self.max_delay_seconds < 0:
-            raise ValueError("Les pauses doivent être >= 0.")
+            raise ValueError("Delays must be >= 0.")
         if self.min_delay_seconds > self.max_delay_seconds:
             raise ValueError(
-                "CADENCE_MIN_DELAY_SECONDS doit être inférieur ou égal à "
+                "CADENCE_MIN_DELAY_SECONDS must be less than or equal to "
                 "CADENCE_MAX_DELAY_SECONDS."
             )
 

@@ -187,14 +187,30 @@ Un seul lot tourne à la fois, car un seul profil de navigateur est utilisé.
   `XXXXXXXXXXXXXXXXXXXXXXX`.
 
 Pendant le développement, la fenêtre Playwright s'ouvre par défaut
-(`CADENCE_HEADLESS=false`). Connectez-vous manuellement à DeepSeek lors du
-premier lancement ; le profil persistant enregistre la session. Le worker
-attend ensuite `CADENCE_LOGIN_TIMEOUT_SECONDS` au maximum. Une fois la
-session enregistrée, vous pouvez passer en mode sans fenêtre :
+(`CADENCE_HEADLESS=false`). Lorsqu'aucune session DeepSeek n'est présente dans
+le profil, le worker ouvre un **navigateur standard non automatisé** (sans
+Playwright/CDP) sur ce même profil : connectez-vous et résolvez le captcha dans
+cette fenêtre, puis **fermez-la** pour enregistrer la session. Le worker relance
+ensuite Playwright et démarre le lot. Sans cette étape, le captcha peut ignorer
+les interactions dans un navigateur contrôlé par Playwright. Vous pouvez aussi
+faire cette connexion à l'avance, sans lancer le lot :
+
+```bash
+uv run python login.py
+```
+
+Le profil persistant conserve ensuite la session, ce qui permet de passer en
+mode sans fenêtre une fois la connexion effectuée :
 
 ```bash
 CADENCE_HEADLESS=true uv run main.py
 ```
+
+Le navigateur de connexion et Playwright utilisent le même binaire : Chromium
+fourni par Playwright par défaut, ou le navigateur indiqué par
+`CADENCE_BROWSER_CHANNEL` (`chrome`, `chromium`, `brave`, `msedge` ou chemin
+d'un exécutable). En mode `headless`, aucune fenêtre n'est ouverte : une session
+absente lève immédiatement une erreur.
 
 Pour chaque tâche, le worker ouvre un **nouveau chat** (navigation vers la
 racine de DeepSeek), remplace le marqueur par le thème, envoie le prompt,
@@ -289,10 +305,10 @@ temps restant avant la prochaine tâche.
 | --- | --- | --- |
 | `CADENCE_HEADLESS` | `false` | Ouvre la fenêtre Playwright en développement. |
 | `CADENCE_BROWSER_PROFILE` | `.playwright/deepseek-profile` | Profil persistant (session DeepSeek). |
-| `CADENCE_BROWSER_CHANNEL` | vide | Navigateur installé à utiliser (`chrome`, etc.). Vide = Chromium Playwright. |
+| `CADENCE_BROWSER_CHANNEL` | vide | Navigateur installé à utiliser (`chrome`, `brave`, etc. ou chemin). Vide = Chromium fourni par Playwright. |
 | `CADENCE_SLOW_MO_MS` | `0` | Ralentissement des actions Playwright. |
 | `CADENCE_DEEPSEEK_URL` | `https://chat.deepseek.com/` | Racine de l'interface web. |
-| `CADENCE_LOGIN_TIMEOUT_SECONDS` | `300` | Attente de la connexion manuelle. |
+| `CADENCE_LOGIN_TIMEOUT_SECONDS` | `300` | Attente maximale de la connexion manuelle dans le navigateur standard. |
 | `CADENCE_RESPONSE_TIMEOUT_SECONDS` | `600` | Délai maximal d'une génération. |
 | `CADENCE_RESPONSE_STABLE_SECONDS` | `6` | Durée de stabilité du texte avant de considérer la réponse finie. |
 | `CADENCE_MIN_DELAY_SECONDS` | `60` | Pause minimale entre deux tâches. |

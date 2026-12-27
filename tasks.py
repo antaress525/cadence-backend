@@ -160,15 +160,15 @@ async def retry_task(
         raise HTTPException(
             status_code=409,
             detail=(
-                f"Le lot {current} est déjà en cours d'exécution. "
-                "Attendez la fin avant de relancer une tâche."
+                f"Batch {current} is already running. "
+                "Wait for it to finish before retrying a task."
             ),
         )
 
     if task.status is not TaskStatus.ERROR:
         raise HTTPException(
             status_code=409,
-            detail="Seules les tâches en erreur peuvent être relancées.",
+            detail="Only failed tasks can be retried.",
         )
 
     previous_error = task.error_message
@@ -211,14 +211,14 @@ async def retry_task(
             raise HTTPException(
                 status_code=409,
                 detail=(
-                    "Un lot vient d'être lancé. Réessayez une fois qu'il "
-                    "est terminé."
+                    "Another batch was just started. Try again once it "
+                    "has finished."
                 ),
             ) from exc
         logger.exception("Impossible de relancer la tâche %s.", task_id)
         raise HTTPException(
             status_code=500,
-            detail=f"Impossible de démarrer le navigateur : {exc}",
+            detail=f"Could not start the browser: {exc}",
         ) from exc
 
     return TaskRetryResponse(

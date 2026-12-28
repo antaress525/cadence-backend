@@ -10,8 +10,8 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
-from database import get_db
-from main import app
+from app.core.database import get_db
+from app.main import app
 
 
 @pytest.fixture
@@ -55,9 +55,9 @@ def client(
 
     app.dependency_overrides[get_db] = override_get_db
     # Keep the lifespan and the background worker away from cadence.db.
-    monkeypatch.setattr("database.engine", engine)
+    monkeypatch.setattr("app.core.database.engine", engine)
     monkeypatch.setattr(
-        "database.SessionLocal",
+        "app.core.database.SessionLocal",
         sessionmaker(bind=engine, class_=Session, expire_on_commit=False),
     )
     try:

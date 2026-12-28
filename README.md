@@ -11,12 +11,63 @@ uv sync
 uv run main.py          # http://127.0.0.1:8000
 ```
 
+## Structure du projet
+
+Tout le code applicatif vit dans le package `app/`, organisé par couche avec
+une version d'API explicite :
+
+```text
+main.py                     # point d'entrée mince (uv run main.py, uvicorn main:app)
+app/
+  main.py                   # création de l'application FastAPI, lifespan, handler d'erreurs
+  api/
+    deps.py                 # dépendances FastAPI partagées (worker)
+    v1/                     # endpoints HTTP et WebSocket v1
+      router.py             # routeur monté sous /api/v1
+      batches.py
+      dashboard.py
+      runs.py
+      tasks.py
+      ws.py
+  schemas/v1/               # modèles Pydantic de réponse v1
+    batches.py
+    dashboard.py
+    runs.py
+    tasks.py
+  services/v1/              # logique métier v1 (requêtes, règles, statistiques)
+    batches.py
+    dashboard.py
+    errors.py
+    excel.py
+    runs.py
+    tasks.py
+  core/                     # configuration, base de données, événements, formatage
+    config.py
+    constants.py
+    database.py
+    events.py
+    formatting.py
+    search.py
+  models/                   # modèles SQLModel (GenerationBatch, ArticleTask, ArticleResponse)
+  worker/                   # worker Playwright et automatisation du navigateur
+    browser.py
+    deepseek.py
+    login.py
+    runner.py
+  seed.py                   # données de démonstration
+```
+
+Une future version d'API pourra cohabiter en ajoutant un dossier `v2` dans
+`app/api`, `app/schemas` et `app/services`.
+
 ## API
+
+Toutes les routes REST et le WebSocket sont préfixés par `/api/v1`.
 
 Statistiques agrégées du dashboard :
 
 ```bash
-curl http://127.0.0.1:8000/dashboard/stats
+curl http://127.0.0.1:8000/api/v1/dashboard/stats
 ```
 
 La réponse expose, pour la semaine en cours, le nombre total de tâches, de
@@ -35,21 +86,21 @@ jours de la semaine, y compris ceux sans activité :
 
 ```bash
 # Nombre d'articles générés avec succès, jour par jour
-curl http://127.0.0.1:8000/dashboard/weekly-tasks
+curl http://127.0.0.1:8000/api/v1/dashboard/weekly-tasks
 
 # Part des tâches réussies et échouées
-curl http://127.0.0.1:8000/dashboard/weekly-shares
+curl http://127.0.0.1:8000/api/v1/dashboard/weekly-shares
 ```
 
-`/dashboard/weekly-tasks` renvoie `week_start` (lundi), `week_end` (dimanche) et
+`/api/v1/dashboard/weekly-tasks` renvoie `week_start` (lundi), `week_end` (dimanche) et
 `days`, une liste de sept entrées `{date, success}` dans l'ordre du lundi au
 dimanche. `date` est le nom du jour abrégé en trois lettres anglaises (`Mon`,
 `Tue`, `Wed`, `Thu`, `Fri`, `Sat`, `Sun`), fourni par le helper
-`format_weekday` de `formatting.py`, et `success` le nombre d'articles générés
+`format_weekday` de `app/core/formatting.py`, et `success` le nombre d'articles générés
 avec succès ce jour-là (les tâches `ERROR`, `QUEUED` et `RUNNING` ne sont pas
 comptées).
 
-`/dashboard/weekly-shares` renvoie `week_start`, `week_end`, les totaux `total`,
+`/api/v1/dashboard/weekly-shares` renvoie `week_start`, `week_end`, les totaux `total`,
 `success`, `error`, puis `success_share` et `error_share` en pourcentage arrondi
 à une décimale (tous deux à `0.0` quand aucune tâche n'est terminée). Il ne
 compte que les tâches terminées (`SUCCESS` ou `ERROR`).
@@ -58,13 +109,13 @@ compte que les tâches terminées (`SUCCESS` ou `ERROR`).
 
 ```bash
 # Activité jour par jour de l'année en cours
-curl http://127.0.0.1:8000/dashboard/heatmap
+curl http://127.0.0.1:8000/api/v1/dashboard/heatmap
 
 # Année précise (entre 2000 et 2100)
-curl "http://127.0.0.1:8000/dashboard/heatmap?year=2025"
+curl "http://127.0.0.1:8000/api/v1/dashboard/heatmap?year=2025"
 ```
 
-`/dashboard/heatmap` renvoie `year`, `start_date` (1er janvier), `end_date`
+`/api/v1/dashboard/heatmap` renvoie `year`, `start_date` (1er janvier), `end_date`
 (31 décembre), `max_success` (record journalier de l'année), `total_success`,
 `total_error` et `days`. `days` contient **tous** les jours de l'année, y
 compris ceux sans activité, dans l'ordre chronologique : chaque entrée expose
@@ -78,27 +129,27 @@ compteurs. Les jours sont découpés en UTC, comme le reste du dashboard.
 
 ```bash
 # Création d'un lot à partir d'un fichier Excel et d'un squelette de prompt
-curl -X POST http://127.0.0.1:8000/batches \
+curl -X POST http://127.0.0.1:8000/api/v1/batches \
   -F "file=@taches.xlsx" \
   -F "prompt_template=Rédige un article sur le thème : XXXXXXXXXXXXXXXXXXXXXXX"
 
 # Liste paginée, triée du lot le plus récent au plus ancien
-curl "http://127.0.0.1:8000/batches?page=1"
+curl "http://127.0.0.1:8000/api/v1/batches?page=1"
 
 # Recherche (insensible à la casse) sur le nom du fichier
-curl "http://127.0.0.1:8000/batches?search=janvier"
+curl "http://127.0.0.1:8000/api/v1/batches?search=janvier"
 
 # Détail d'un lot (inclut le modèle de prompt)
-curl http://127.0.0.1:8000/batches/1
+curl http://127.0.0.1:8000/api/v1/batches/1
 
 # Suppression d'un lot et, en cascade, de ses tâches et réponses
-curl -X DELETE http://127.0.0.1:8000/batches/1
+curl -X DELETE http://127.0.0.1:8000/api/v1/batches/1
 
 # Téléchargement des articles générés du lot en Markdown
-curl -OJ http://127.0.0.1:8000/batches/1/download
+curl -OJ http://127.0.0.1:8000/api/v1/batches/1/download
 ```
 
-`GET /batches/{id}/download` renvoie un fichier Markdown
+`GET /api/v1/batches/{id}/download` renvoie un fichier Markdown
 (`text/markdown; charset=utf-8`) nommé d'après le lot (`<Nom>.md`). Il contient
 uniquement le contenu des réponses générées, dans l'ordre des lignes du lot.
 Entre deux articles s'intercalent trois lignes vides, puis trois lignes de 50
@@ -106,7 +157,7 @@ underscores (`_`) ; aucun séparateur n'est ajouté après le dernier article. S
 aucune tâche n'a encore de réponse, le fichier est vide. Renvoie `404` si le
 lot n'existe pas.
 
-`POST /batches` attend un formulaire `multipart/form-data` avec le fichier
+`POST /api/v1/batches` attend un formulaire `multipart/form-data` avec le fichier
 Excel (`file`, `.xlsx` ou `.xlsm`) et le squelette de prompt
 (`prompt_template`). Les tâches sont lues dans la **première colonne de la
 première feuille**, sans ligne d'en-tête : chaque cellule non vide devient une
@@ -119,7 +170,7 @@ détail.
 La requête est limitée à 10 Mio, avec un seul fichier et un seul champ texte
 (1 Mio maximum).
 
-`GET /batches` accepte `page` (défaut 1) et `search` (nom de fichier,
+`GET /api/v1/batches` accepte `page` (défaut 1) et `search` (nom de fichier,
 insensible à la casse). Chaque page contient 20 lots. La réponse contient
 `items`, `total`, `page` et `pages`. Chaque lot expose aussi `name`, dérivé de
 `file_name` sans son extension, avec la première lettre en majuscule et toutes
@@ -130,13 +181,13 @@ caractères `%` et `_` de `search` sont traités littéralement.
 
 ```bash
 # Première page des tâches d'un lot (20 par page), dans l'ordre des lignes
-curl "http://127.0.0.1:8000/batches/1/tasks?page=1"
+curl "http://127.0.0.1:8000/api/v1/batches/1/tasks?page=1"
 
 # Recherche sur le thème (insensible à la casse) et filtre par statut
-curl "http://127.0.0.1:8000/batches/1/tasks?search=cyber&status=ERROR"
+curl "http://127.0.0.1:8000/api/v1/batches/1/tasks?search=cyber&status=ERROR"
 ```
 
-`GET /batches/{id}/tasks` retourne les tâches du lot, triées par `row_index`.
+`GET /api/v1/batches/{id}/tasks` retourne les tâches du lot, triées par `row_index`.
 La réponse contient `items`, `total`, `page` et `pages` ; chaque page contient
 20 tâches. Chaque tâche expose `response` : la réponse générée
 (`id`, `content`, `created_at` pour la date de génération, `word_count` pour le
@@ -148,7 +199,7 @@ le lot n'existe pas.
 Pour relancer une tâche en erreur, une fois qu'aucun lot ne tourne :
 
 ```bash
-curl -X POST http://127.0.0.1:8000/batches/1/tasks/42/retry
+curl -X POST http://127.0.0.1:8000/api/v1/batches/1/tasks/42/retry
 ```
 
 L'endpoint remet la tâche en `QUEUED`, efface son message d'erreur et démarre
@@ -174,21 +225,21 @@ persistant et traite les tâches `QUEUED` une par une, dans l'ordre des lignes :
 
 ```bash
 # Démarre le lot (réponse 202 immédiate, traitement en arrière-plan)
-curl -X POST http://127.0.0.1:8000/batches/1/run
+curl -X POST http://127.0.0.1:8000/api/v1/batches/1/run
 
 # Remet aussi les tâches ERROR dans la file avant de démarrer
-curl -X POST "http://127.0.0.1:8000/batches/1/run?retry_errors=true"
+curl -X POST "http://127.0.0.1:8000/api/v1/batches/1/run?retry_errors=true"
 
 # Demande un arrêt : la tâche en cours est remise en QUEUED et le lot
 # repasse en PENDING pour pouvoir être repris plus tard
-curl -X POST http://127.0.0.1:8000/batches/1/stop
+curl -X POST http://127.0.0.1:8000/api/v1/batches/1/stop
 
 # État du worker (lot, tâche et nombre de tâches traitées)
-curl http://127.0.0.1:8000/runner
+curl http://127.0.0.1:8000/api/v1/runner
 ```
 
 Un seul lot tourne à la fois, car un seul profil de navigateur est utilisé.
-`POST /batches/{id}/run` renvoie :
+`POST /api/v1/batches/{id}/run` renvoie :
 
 - `202` avec `batch_id`, `status`, `queued_tasks` et `retried_errors` quand le
   lot est accepté ;
@@ -207,7 +258,7 @@ les interactions dans un navigateur contrôlé par Playwright. Vous pouvez aussi
 faire cette connexion à l'avance, sans lancer le lot :
 
 ```bash
-uv run python login.py
+uv run python -m app.worker.login
 ```
 
 Le profil persistant conserve ensuite la session, ce qui permet de passer en
@@ -252,11 +303,11 @@ suffit de relancer l'endpoint `run` pour reprendre le travail restant.
 
 ### Suivi en temps réel (WebSocket)
 
-`GET /runner` reste disponible pour un rafraîchissement ponctuel, mais le
+`GET /api/v1/runner` reste disponible pour un rafraîchissement ponctuel, mais le
 suivi continu passe par un WebSocket :
 
 ```
-ws://127.0.0.1:8000/ws/runner
+ws://127.0.0.1:8000/api/v1/ws/runner
 ```
 
 À la connexion, le serveur envoie immédiatement un instantané de l'état
@@ -296,7 +347,7 @@ minimal en JavaScript :
 
 ```js
 function watchRunner(onState) {
-  const socket = new WebSocket("ws://127.0.0.1:8000/ws/runner");
+  const socket = new WebSocket("ws://127.0.0.1:8000/api/v1/ws/runner");
   socket.onmessage = (event) => {
     const message = JSON.parse(event.data);
     if (message.type === "runner_state") onState(message);
@@ -332,7 +383,7 @@ navigateur : ils utilisent un client Playwright simulé.
 ### Dates
 
 Les champs de date (`created_at`, `updated_at`, `finished_at`) sont renvoyés
-dans un format humain par le helper `format_datetime` de `formatting.py` :
+dans un format humain par le helper `format_datetime` de `app/core/formatting.py` :
 
 - dates récentes : `5 minutes ago`, `3 hours ago`, `yesterday at 14:30`,
   `3 days ago` ;
@@ -371,13 +422,13 @@ l'environnement ont priorité sur le `.env`.
 
 ### Seeder
 
-`seed.py` génère des lots, tâches et réponses cohérents (statuts, compteurs,
+`app/seed.py` génère des lots, tâches et réponses cohérents (statuts, compteurs,
 horodatages) pour le développement et les démos :
 
 ```bash
-uv run python seed.py                       # 3 lots de 250 tâches
-uv run python seed.py --batches 4 --tasks 20 --reset
-uv run python seed.py --seed 7 --database-url sqlite:///./demo.db
+uv run python -m app.seed                       # 3 lots de 250 tâches
+uv run python -m app.seed --batches 4 --tasks 20 --reset
+uv run python -m app.seed --seed 7 --database-url sqlite:///./demo.db
 ```
 
 Options : `--batches`, `--tasks` (par lot), `--seed`, `--reset`

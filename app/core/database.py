@@ -59,6 +59,6 @@ def init_db() -> None:
     Imports the models for their registration side effect. Replace this with
     migrations once the schema starts evolving.
     """
-    import models  # noqa: F401
+    import app.models  # noqa: F401
 
     SQLModel.metadata.create_all(engine)

@@ -27,13 +27,13 @@ from playwright.async_api import (
 )
 from selectolax.lexbor import LexborHTMLParser
 
-from browser import find_system_browser, uses_playwright_channel
-from login import (
+from app.core.config import Settings
+from app.worker.browser import find_system_browser, uses_playwright_channel
+from app.worker.login import (
     LoginBrowserCancelled,
     LoginBrowserError,
     open_login_browser,
 )
-from settings import Settings
 
 logger = logging.getLogger(__name__)
 

@@ -7,9 +7,9 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
-import database
-from database import get_db
-from models import GenerationBatch
+import app.core.database as database
+from app.core.database import get_db
+from app.models import GenerationBatch
 
 
 @pytest.fixture

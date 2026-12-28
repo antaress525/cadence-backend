@@ -4,7 +4,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
 
-from formatting import format_datetime, format_weekday
+from app.core.formatting import format_datetime, format_weekday
 
 MONTHS = [
     "Jan",

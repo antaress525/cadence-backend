@@ -9,12 +9,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy.engine import Engine
 from sqlmodel import Session
 
-from events import Event, EventBroker, broker
-from main import app
-from models import ArticleTask, BatchStatus, GenerationBatch, TaskStatus
-from runner import BatchRunner, RunnerStatus, runner_snapshot
-from runs import get_runner
-from settings import Settings
+from app.api.deps import get_runner
+from app.core.config import Settings
+from app.core.events import Event, EventBroker, broker
+from app.main import app
+from app.models import ArticleTask, BatchStatus, GenerationBatch, TaskStatus
+from app.worker.runner import BatchRunner, RunnerStatus, runner_snapshot
 
 MARKER = "XXXXXXXXXXXXXXXXXXXXXXX"
 PROMPT = f"Rédige un article sur {MARKER}."
@@ -175,7 +175,7 @@ def test_socket_sends_the_current_state_on_connection(
 ) -> None:
     app.dependency_overrides[get_runner] = lambda: FakeRunner()
 
-    with client.websocket_connect("/ws/runner") as websocket:
+    with client.websocket_connect("/api/v1/ws/runner") as websocket:
         assert websocket.receive_json() == {
             "type": "runner_state",
             "busy": False,
@@ -194,7 +194,7 @@ def test_socket_replays_the_last_finished_run(client: TestClient) -> None:
     )
     app.dependency_overrides[get_runner] = lambda: fake
 
-    with client.websocket_connect("/ws/runner") as websocket:
+    with client.websocket_connect("/api/v1/ws/runner") as websocket:
         payload = websocket.receive_json()
 
     assert payload["busy"] is False
@@ -208,7 +208,7 @@ def test_socket_streams_published_snapshots(client: TestClient) -> None:
     fake = FakeRunner()
     app.dependency_overrides[get_runner] = lambda: fake
 
-    with client.websocket_connect("/ws/runner") as websocket:
+    with client.websocket_connect("/api/v1/ws/runner") as websocket:
         websocket.receive_json()
         fake.busy = True
         fake.state = RunnerStatus(

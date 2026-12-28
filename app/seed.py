@@ -5,9 +5,9 @@ for successful tasks, an ``ArticleResponse``. Statuses, counters and timestamps
 are kept coherent so the dashboard has something realistic to display.
 
 Usage:
-    uv run python seed.py
-    uv run python seed.py --batches 2 --tasks 40 --reset
-    uv run python seed.py --seed 7 --database-url sqlite:///./demo.db
+    uv run python -m app.seed
+    uv run python -m app.seed --batches 2 --tasks 40 --reset
+    uv run python -m app.seed --seed 7 --database-url sqlite:///./demo.db
 
 The database URL defaults to ``CADENCE_DATABASE_URL`` (or ``cadence.db``).
 """
@@ -22,7 +22,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import delete
 from sqlmodel import Session
 
-from models import (
+from app.models import (
     ArticleResponse,
     ArticleTask,
     BatchStatus,
@@ -441,7 +441,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.database_url:
         os.environ["CADENCE_DATABASE_URL"] = args.database_url
 
-    from database import SessionLocal, init_db
+    from app.core.database import SessionLocal, init_db
 
     init_db()
     with SessionLocal() as session:

@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
-from models import (
+from app.models import (
     ArticleResponse,
     ArticleTask,
     GenerationBatch,
@@ -76,7 +76,7 @@ def test_list_batches_paginates_newest_first(
         for index in range(21)
     ]
 
-    response = client.get("/batches")
+    response = client.get("/api/v1/batches")
 
     assert response.status_code == 200
     payload = response.json()
@@ -90,7 +90,7 @@ def test_list_batches_paginates_newest_first(
     assert payload["items"][0]["name"] == "Lot_00"
     assert "prompt_template" not in payload["items"][0]
 
-    response = client.get("/batches", params={"page": 2})
+    response = client.get("/api/v1/batches", params={"page": 2})
 
     assert response.status_code == 200
     assert [item["id"] for item in response.json()["items"]] == [
@@ -103,7 +103,7 @@ def test_list_batches_derives_name_from_file_name(
 ) -> None:
     _add_batch(session, "planning_editorial.xlsx")
 
-    response = client.get("/batches")
+    response = client.get("/api/v1/batches")
 
     assert response.status_code == 200
     assert response.json()["items"][0]["name"] == "Planning_editorial"
@@ -114,7 +114,7 @@ def test_list_batches_lowercases_every_letter_after_the_first(
 ) -> None:
     _add_batch(session, "Taches_Janvier.xlsx")
 
-    response = client.get("/batches")
+    response = client.get("/api/v1/batches")
 
     assert response.status_code == 200
     assert response.json()["items"][0]["name"] == "Taches_janvier"
@@ -126,7 +126,7 @@ def test_list_batches_searches_file_name_case_insensitively(
     janvier = _add_batch(session, "Taches_Janvier.xlsx")
     _add_batch(session, "themes_fevrier.xlsx")
 
-    response = client.get("/batches", params={"search": "JANVIER"})
+    response = client.get("/api/v1/batches", params={"search": "JANVIER"})
 
     assert response.status_code == 200
     assert [item["id"] for item in response.json()["items"]] == [janvier.id]
@@ -138,14 +138,14 @@ def test_list_batches_treats_wildcards_as_literal_text(
     literal = _add_batch(session, "rapport_100%.xlsx")
     _add_batch(session, "rapport_100a.xlsx")
 
-    response = client.get("/batches", params={"search": "100%"})
+    response = client.get("/api/v1/batches", params={"search": "100%"})
 
     assert response.status_code == 200
     assert [item["id"] for item in response.json()["items"]] == [literal.id]
 
 
 def test_list_batches_rejects_invalid_page(client: TestClient) -> None:
-    assert client.get("/batches", params={"page": 0}).status_code == 422
+    assert client.get("/api/v1/batches", params={"page": 0}).status_code == 422
 
 
 def test_get_batch_returns_prompt_template(
@@ -153,7 +153,7 @@ def test_get_batch_returns_prompt_template(
 ) -> None:
     batch = _add_batch(session, "lot.xlsx", prompt_template="Modèle de prompt")
 
-    response = client.get(f"/batches/{batch.id}")
+    response = client.get(f"/api/v1/batches/{batch.id}")
 
     assert response.status_code == 200
     payload = response.json()
@@ -167,7 +167,7 @@ def test_get_batch_returns_prompt_template(
 
 
 def test_get_unknown_batch_returns_404(client: TestClient) -> None:
-    response = client.get("/batches/999")
+    response = client.get("/api/v1/batches/999")
 
     assert response.status_code == 404
     assert response.json() == {"detail": "Batch not found"}
@@ -179,7 +179,7 @@ def test_delete_batch_cascades_to_tasks_and_responses(
     batch = _add_batch(session, "lot.xlsx")
     _add_successful_task(session, batch)
 
-    response = client.delete(f"/batches/{batch.id}")
+    response = client.delete(f"/api/v1/batches/{batch.id}")
 
     assert response.status_code == 204
     assert response.content == b""
@@ -190,7 +190,7 @@ def test_delete_batch_cascades_to_tasks_and_responses(
 
 
 def test_delete_unknown_batch_returns_404(client: TestClient) -> None:
-    response = client.delete("/batches/999")
+    response = client.delete("/api/v1/batches/999")
 
     assert response.status_code == 404
 
@@ -223,7 +223,7 @@ def test_download_batch_formats_articles_in_row_order(
     _add_response(session, second, "Deuxième article")
     _add_response(session, other, "Autre lot")
 
-    response = client.get(f"/batches/{batch.id}/download")
+    response = client.get(f"/api/v1/batches/{batch.id}/download")
 
     assert response.status_code == 200
     assert response.headers["content-type"] == "text/markdown; charset=utf-8"
@@ -242,7 +242,7 @@ def test_download_batch_without_responses_returns_an_empty_file(
     batch = _add_batch(session, "lot_vide.xlsx")
     _add_task(session, batch, row_index=0, status=TaskStatus.QUEUED)
 
-    response = client.get(f"/batches/{batch.id}/download")
+    response = client.get(f"/api/v1/batches/{batch.id}/download")
 
     assert response.status_code == 200
     assert response.content == b""
@@ -253,7 +253,7 @@ def test_download_batch_without_responses_returns_an_empty_file(
 
 
 def test_download_unknown_batch_returns_404(client: TestClient) -> None:
-    response = client.get("/batches/999/download")
+    response = client.get("/api/v1/batches/999/download")
 
     assert response.status_code == 404
     assert response.json() == {"detail": "Batch not found"}

@@ -8,7 +8,7 @@ The worker then reuses the cookies saved in that profile.
 
 Run it directly before a batch::
 
-    uv run python login.py
+    uv run python -m app.worker.login
 
 The worker also calls it automatically when it needs an interactive login.
 """
@@ -24,8 +24,8 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright
 
-from browser import find_system_browser
-from settings import Settings
+from app.core.config import Settings
+from app.worker.browser import find_system_browser
 
 logger = logging.getLogger(__name__)
 

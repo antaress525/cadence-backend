@@ -1,6 +1,7 @@
-"""Human-readable date formatting helpers."""
+"""Human-readable formatting helpers."""
 
 from datetime import UTC, date, datetime, timedelta, tzinfo
+from pathlib import PurePath
 from typing import Annotated
 
 from pydantic import PlainSerializer
@@ -34,6 +35,12 @@ _WEEKDAYS = (
 def format_weekday(value: date) -> str:
     """Three-letter English day name ("Mon"), independent of the locale."""
     return _WEEKDAYS[value.weekday()]
+
+
+def batch_display_name(file_name: str) -> str:
+    """File name without its extension, first letter upper, rest lower."""
+    stem = PurePath(file_name).stem
+    return stem[:1].upper() + stem[1:].lower()
 
 
 def _localize(value: datetime, tz: tzinfo | None) -> datetime:

@@ -1,6 +1,6 @@
 """Live runner updates pushed to the front-end over a WebSocket.
 
-A client connects once to ``/ws/runner`` and receives:
+A client connects once to ``/api/v1/ws/runner`` and receives:
 
 * an immediate snapshot of the current run;
 * a full snapshot after every state change (task started, task finished,
@@ -20,9 +20,9 @@ import anyio
 from fastapi import APIRouter, Depends, WebSocket
 from starlette.websockets import WebSocketDisconnect
 
-from events import Event, EventBroker, get_broker
-from runner import runner_snapshot
-from runs import RunnerDep
+from app.api.deps import RunnerDep
+from app.core.events import Event, EventBroker, get_broker
+from app.worker.runner import runner_snapshot
 
 router = APIRouter(tags=["runs"])
 

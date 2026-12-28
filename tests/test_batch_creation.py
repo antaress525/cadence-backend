@@ -7,8 +7,8 @@ from fastapi.testclient import TestClient
 from openpyxl import Workbook
 from sqlmodel import Session, col, select
 
-from batches import MAX_REQUEST_BYTES
-from models import ArticleTask, BatchStatus, GenerationBatch, TaskStatus
+from app.api.v1.batches import MAX_REQUEST_BYTES
+from app.models import ArticleTask, BatchStatus, GenerationBatch, TaskStatus
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 SKELETON = """Rédige un article de 8 000 caractères minimum.
@@ -42,7 +42,7 @@ def _post(
     prompt_template: str = SKELETON,
 ):
     return client.post(
-        "/batches",
+        "/api/v1/batches",
         files={"file": (file_name, data, XLSX)},
         data={"prompt_template": prompt_template},
     )
@@ -113,7 +113,7 @@ def test_create_batch_rejects_multiple_files(
     data = _workbook_bytes([["Tâche"]])
 
     response = client.post(
-        "/batches",
+        "/api/v1/batches",
         files=[
             ("file", ("premier.xlsx", data, XLSX)),
             ("file", ("second.xlsx", data, XLSX)),
@@ -206,12 +206,14 @@ def test_create_batch_rejects_prompt_template_without_marker(
 def test_create_batch_requires_file_and_prompt_template(
     client: TestClient,
 ) -> None:
-    response = client.post("/batches", data={"prompt_template": SKELETON})
+    response = client.post(
+        "/api/v1/batches", data={"prompt_template": SKELETON}
+    )
 
     assert response.status_code == 422
 
     response = client.post(
-        "/batches",
+        "/api/v1/batches",
         files={"file": ("taches.xlsx", _workbook_bytes([["Tâche"]]), XLSX)},
     )
 

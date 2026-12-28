@@ -4,10 +4,11 @@ from pathlib import Path
 
 import pytest
 
-import login
-from browser import find_system_browser, uses_playwright_channel
-from login import build_login_command, resolve_login_browser
-from settings import Settings
+import app.worker.browser as browser_module
+from app.core.config import Settings
+from app.worker import login
+from app.worker.browser import find_system_browser, uses_playwright_channel
+from app.worker.login import build_login_command, resolve_login_browser
 
 
 def test_executable_path_is_used_as_is(tmp_path: Path) -> None:
@@ -20,8 +21,6 @@ def test_executable_path_is_used_as_is(tmp_path: Path) -> None:
 def test_unknown_channel_returns_none(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    import browser as browser_module
-
     monkeypatch.setattr(
         browser_module.shutil,
         "which",

@@ -1,100 +1,51 @@
-"""Batch execution endpoints backed by the Playwright worker."""
+"""Batch execution business logic (API v1)."""
 
 import logging
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
-from pydantic import BaseModel
-from sqlmodel import col, select
+from sqlmodel import Session, col, select
 
-from database import SessionDep
-from formatting import HumanDateTimeOptional
-from models import (
-    ArticleTask,
-    BatchStatus,
-    GenerationBatch,
-    TaskStatus,
+from app.core.constants import PROMPT_MARKER
+from app.models import ArticleTask, BatchStatus, GenerationBatch, TaskStatus
+from app.schemas.v1.runs import RunnerState, RunResponse, StopResponse
+from app.services.v1.errors import (
+    BatchNotFoundError,
+    ConflictError,
+    InternalError,
+    UnprocessableError,
 )
-from runner import (
-    PROMPT_MARKER,
+from app.worker.runner import (
     BatchAlreadyRunningError,
     BatchRunner,
     task_counts,
 )
-from runner import runner as default_runner
-
-router = APIRouter(tags=["runs"])
 
 logger = logging.getLogger(__name__)
 
 
-class RunResponse(BaseModel):
-    """A batch accepted by the background worker."""
-
-    batch_id: int
-    status: BatchStatus
-    queued_tasks: int
-    retried_errors: int
-
-
-class StopResponse(BaseModel):
-    """Acknowledgement that a running batch was asked to stop."""
-
-    batch_id: int
-    stopping: bool
-
-
-class RunnerState(BaseModel):
-    """Live state of the single background worker."""
-
-    busy: bool
-    batch_id: int | None = None
-    task_id: int | None = None
-    started_at: HumanDateTimeOptional = None
-    processed_tasks: int = 0
-
-
-def get_runner() -> BatchRunner:
-    return default_runner
-
-
-RunnerDep = Annotated[BatchRunner, Depends(get_runner)]
-
-
-@router.post("/batches/{batch_id}/run", status_code=202)
-async def run_batch(
-    session: SessionDep,
-    runner: RunnerDep,
-    batch_id: Annotated[int, Path(ge=1, description="The batch ID.")],
-    retry_errors: Annotated[
-        bool,
-        Query(description=("Requeue failed tasks before starting.")),
-    ] = False,
+def start_batch(
+    session: Session,
+    runner: BatchRunner,
+    batch_id: int,
+    *,
+    retry_errors: bool = False,
 ) -> RunResponse:
     """Start generating the batch's queued tasks in the background."""
     batch = session.get(GenerationBatch, batch_id)
     if batch is None:
-        raise HTTPException(status_code=404, detail="Batch not found")
+        raise BatchNotFoundError()
 
     if runner.busy:
         state = runner.status
         current = state.batch_id if state else None
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                f"Batch {current} is already running. "
-                "Only one batch can run at a time."
-            ),
+        raise ConflictError(
+            f"Batch {current} is already running. "
+            "Only one batch can run at a time."
         )
 
     if PROMPT_MARKER not in batch.prompt_template:
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                "The prompt template does not contain the marker "
-                f"{PROMPT_MARKER}. Add it where the theme should be "
-                "inserted."
-            ),
+        raise UnprocessableError(
+            "The prompt template does not contain the marker "
+            f"{PROMPT_MARKER}. Add it where the theme should be inserted."
         )
 
     counts = task_counts(session, batch_id)
@@ -124,7 +75,7 @@ async def run_batch(
                 " Failed tasks are not requeued: use retry_errors=true "
                 "to put them back in the queue."
             )
-        raise HTTPException(status_code=409, detail=detail)
+        raise ConflictError(detail)
 
     batch.status = BatchStatus.PROCESSING
     batch.finished_at = None
@@ -145,19 +96,13 @@ async def run_batch(
         batch.status = BatchStatus.PENDING
         session.add(batch)
         session.commit()
-        raise HTTPException(
-            status_code=409,
-            detail="Another batch was just started.",
-        ) from exc
+        raise ConflictError("Another batch was just started.") from exc
     except Exception as exc:
         logger.exception("Impossible de démarrer le lot %s.", batch_id)
         batch.status = BatchStatus.PENDING
         session.add(batch)
         session.commit()
-        raise HTTPException(
-            status_code=500,
-            detail=f"Could not start the browser: {exc}",
-        ) from exc
+        raise InternalError(f"Could not start the browser: {exc}") from exc
 
     return RunResponse(
         batch_id=batch_id,
@@ -167,30 +112,25 @@ async def run_batch(
     )
 
 
-@router.post("/batches/{batch_id}/stop", status_code=202)
-async def stop_batch(
-    session: SessionDep,
-    runner: RunnerDep,
-    batch_id: Annotated[int, Path(ge=1, description="The batch ID.")],
+def stop_batch(
+    session: Session,
+    runner: BatchRunner,
+    batch_id: int,
 ) -> StopResponse:
     """Ask the worker to stop the batch after the current safe point."""
     batch = session.get(GenerationBatch, batch_id)
     if batch is None:
-        raise HTTPException(status_code=404, detail="Batch not found")
+        raise BatchNotFoundError()
 
     state = runner.status
     if state is None or state.batch_id != batch_id:
-        raise HTTPException(
-            status_code=409,
-            detail="This batch is not running.",
-        )
+        raise ConflictError("This batch is not running.")
 
     runner.request_stop()
     return StopResponse(batch_id=batch_id, stopping=True)
 
 
-@router.get("/runner")
-def get_runner_state(runner: RunnerDep) -> RunnerState:
+def get_runner_state(runner: BatchRunner) -> RunnerState:
     """Return the live state of the background worker."""
     state = runner.status
     if state is None:

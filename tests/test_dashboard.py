@@ -6,7 +6,12 @@ from datetime import UTC, datetime, timedelta
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
-from models import ArticleResponse, ArticleTask, GenerationBatch, TaskStatus
+from app.models import (
+    ArticleResponse,
+    ArticleTask,
+    GenerationBatch,
+    TaskStatus,
+)
 
 
 def _add_batch(
@@ -69,7 +74,7 @@ def test_dashboard_stats_compares_current_and_previous_week(
         created_at=last_week,
     )
 
-    response = client.get("/dashboard/stats")
+    response = client.get("/api/v1/dashboard/stats")
 
     assert response.status_code == 200
     payload = response.json()
@@ -90,7 +95,7 @@ def test_dashboard_stats_without_previous_week(
         created_at=now,
     )
 
-    response = client.get("/dashboard/stats")
+    response = client.get("/api/v1/dashboard/stats")
 
     assert response.status_code == 200
     payload = response.json()
@@ -102,7 +107,7 @@ def test_dashboard_stats_without_previous_week(
 
 
 def test_dashboard_stats_on_empty_database(client: TestClient) -> None:
-    response = client.get("/dashboard/stats")
+    response = client.get("/api/v1/dashboard/stats")
 
     assert response.status_code == 200
     payload = response.json()
@@ -142,7 +147,7 @@ def test_dashboard_stats_monthly_series(
         created_at=previous_year,
     )
 
-    response = client.get("/dashboard/stats")
+    response = client.get("/api/v1/dashboard/stats")
 
     assert response.status_code == 200
     monthly = response.json()["monthly_tasks"]
@@ -185,7 +190,7 @@ def test_weekly_tasks_lists_successes_per_english_day(
         created_at=monday,
     )
 
-    response = client.get("/dashboard/weekly-tasks")
+    response = client.get("/api/v1/dashboard/weekly-tasks")
 
     assert response.status_code == 200
     payload = response.json()
@@ -205,7 +210,7 @@ def test_weekly_tasks_lists_successes_per_english_day(
 
 
 def test_weekly_tasks_on_empty_database(client: TestClient) -> None:
-    response = client.get("/dashboard/weekly-tasks")
+    response = client.get("/api/v1/dashboard/weekly-tasks")
 
     assert response.status_code == 200
     payload = response.json()
@@ -231,7 +236,7 @@ def test_weekly_shares_of_finished_tasks(
         created_at=monday,
     )
 
-    response = client.get("/dashboard/weekly-shares")
+    response = client.get("/api/v1/dashboard/weekly-shares")
 
     assert response.status_code == 200
     assert response.json() == {
@@ -246,7 +251,7 @@ def test_weekly_shares_of_finished_tasks(
 
 
 def test_weekly_shares_on_empty_database(client: TestClient) -> None:
-    response = client.get("/dashboard/weekly-shares")
+    response = client.get("/api/v1/dashboard/weekly-shares")
 
     assert response.status_code == 200
     payload = response.json()
@@ -279,7 +284,7 @@ def test_heatmap_lists_every_day_of_the_year(
         created_at=busy_day,
     )
 
-    response = client.get("/dashboard/heatmap")
+    response = client.get("/api/v1/dashboard/heatmap")
 
     assert response.status_code == 200
     payload = response.json()
@@ -327,7 +332,7 @@ def test_heatmap_accepts_a_year_parameter(
         created_at=moment,
     )
 
-    response = client.get(f"/dashboard/heatmap?year={year}")
+    response = client.get(f"/api/v1/dashboard/heatmap?year={year}")
 
     assert response.status_code == 200
     payload = response.json()
@@ -345,7 +350,7 @@ def test_heatmap_accepts_a_year_parameter(
 
 
 def test_heatmap_on_empty_database(client: TestClient) -> None:
-    response = client.get("/dashboard/heatmap")
+    response = client.get("/api/v1/dashboard/heatmap")
 
     assert response.status_code == 200
     payload = response.json()
@@ -356,7 +361,7 @@ def test_heatmap_on_empty_database(client: TestClient) -> None:
 
 
 def test_heatmap_rejects_an_out_of_range_year(client: TestClient) -> None:
-    response = client.get("/dashboard/heatmap?year=1800")
+    response = client.get("/api/v1/dashboard/heatmap?year=1800")
 
     assert response.status_code == 422
 

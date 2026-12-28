@@ -5,7 +5,12 @@ from datetime import UTC, datetime
 from fastapi.testclient import TestClient
 from sqlmodel import Session
 
-from models import ArticleResponse, ArticleTask, GenerationBatch, TaskStatus
+from app.models import (
+    ArticleResponse,
+    ArticleTask,
+    GenerationBatch,
+    TaskStatus,
+)
 
 
 def _add_batch(
@@ -77,7 +82,7 @@ def test_list_batch_tasks_returns_only_that_batch_in_row_order(
         status=TaskStatus.SUCCESS,
     )
 
-    response = client.get(f"/batches/{batch.id}/tasks")
+    response = client.get(f"/api/v1/batches/{batch.id}/tasks")
 
     assert response.status_code == 200
     payload = response.json()
@@ -123,7 +128,7 @@ def test_list_batch_tasks_includes_the_generated_response(
     session.add(article)
     session.commit()
 
-    response = client.get(f"/batches/{batch.id}/tasks")
+    response = client.get(f"/api/v1/batches/{batch.id}/tasks")
 
     assert response.status_code == 200
     payload = response.json()
@@ -151,7 +156,7 @@ def test_list_batch_tasks_paginates(
         for row_index in range(21)
     ]
 
-    response = client.get(f"/batches/{batch.id}/tasks")
+    response = client.get(f"/api/v1/batches/{batch.id}/tasks")
 
     assert response.status_code == 200
     payload = response.json()
@@ -162,7 +167,9 @@ def test_list_batch_tasks_paginates(
         task.id for task in tasks[:20]
     ]
 
-    response = client.get(f"/batches/{batch.id}/tasks", params={"page": 2})
+    response = client.get(
+        f"/api/v1/batches/{batch.id}/tasks", params={"page": 2}
+    )
 
     assert response.status_code == 200
     payload = response.json()
@@ -190,7 +197,7 @@ def test_list_batch_tasks_searches_theme_case_insensitively(
     )
 
     response = client.get(
-        f"/batches/{batch.id}/tasks", params={"search": "CYBER"}
+        f"/api/v1/batches/{batch.id}/tasks", params={"search": "CYBER"}
     )
 
     assert response.status_code == 200
@@ -219,7 +226,7 @@ def test_list_batch_tasks_treats_wildcards_as_literal_text(
     )
 
     response = client.get(
-        f"/batches/{batch.id}/tasks", params={"search": "100%"}
+        f"/api/v1/batches/{batch.id}/tasks", params={"search": "100%"}
     )
 
     assert response.status_code == 200
@@ -254,7 +261,7 @@ def test_list_batch_tasks_filters_by_status(
     )
 
     response = client.get(
-        f"/batches/{batch.id}/tasks", params={"status": "ERROR"}
+        f"/api/v1/batches/{batch.id}/tasks", params={"status": "ERROR"}
     )
 
     assert response.status_code == 200
@@ -290,7 +297,7 @@ def test_list_batch_tasks_combines_search_and_status(
     )
 
     response = client.get(
-        f"/batches/{batch.id}/tasks",
+        f"/api/v1/batches/{batch.id}/tasks",
         params={"search": "cyber", "status": "ERROR"},
     )
 
@@ -304,11 +311,13 @@ def test_list_batch_tasks_rejects_invalid_parameters(
 ) -> None:
     batch = _add_batch(session)
 
-    response = client.get(f"/batches/{batch.id}/tasks", params={"page": 0})
+    response = client.get(
+        f"/api/v1/batches/{batch.id}/tasks", params={"page": 0}
+    )
     assert response.status_code == 422
 
     response = client.get(
-        f"/batches/{batch.id}/tasks", params={"status": "UNKNOWN"}
+        f"/api/v1/batches/{batch.id}/tasks", params={"status": "UNKNOWN"}
     )
     assert response.status_code == 422
 
@@ -318,7 +327,7 @@ def test_list_batch_tasks_on_empty_batch(
 ) -> None:
     batch = _add_batch(session)
 
-    response = client.get(f"/batches/{batch.id}/tasks")
+    response = client.get(f"/api/v1/batches/{batch.id}/tasks")
 
     assert response.status_code == 200
     assert response.json() == {
@@ -330,7 +339,7 @@ def test_list_batch_tasks_on_empty_batch(
 
 
 def test_list_tasks_unknown_batch_returns_404(client: TestClient) -> None:
-    response = client.get("/batches/999/tasks")
+    response = client.get("/api/v1/batches/999/tasks")
 
     assert response.status_code == 404
     assert response.json() == {"detail": "Batch not found"}

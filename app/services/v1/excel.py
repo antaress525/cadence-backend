@@ -7,7 +7,7 @@ from zipfile import BadZipFile
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 
-from models import THEME_MAX_LENGTH
+from app.models import THEME_MAX_LENGTH
 
 SUPPORTED_SUFFIXES = (".xlsx", ".xlsm")
 

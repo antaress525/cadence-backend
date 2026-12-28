@@ -1,6 +1,6 @@
 """Tests for the pure HTML helpers of the DeepSeek client."""
 
-from deepseek import html_to_text
+from app.worker.deepseek import html_to_text
 
 
 def test_html_to_text_keeps_markdown_blocks() -> None:

@@ -13,21 +13,26 @@ from typing import Protocol, cast
 from sqlalchemy import func
 from sqlmodel import Session, col, select
 
-from deepseek import DeepSeekClient, DeepSeekError, LoginRequired, RunStopped
-from events import EventBroker
-from events import broker as default_broker
-from models import (
+from app.core.config import Settings
+from app.core.constants import PROMPT_MARKER
+from app.core.events import EventBroker
+from app.core.events import broker as default_broker
+from app.models import (
     ArticleResponse,
     ArticleTask,
     BatchStatus,
     GenerationBatch,
     TaskStatus,
 )
-from settings import Settings
+from app.worker.deepseek import (
+    DeepSeekClient,
+    DeepSeekError,
+    LoginRequired,
+    RunStopped,
+)
 
 logger = logging.getLogger(__name__)
 
-PROMPT_MARKER = "XXXXXXXXXXXXXXXXXXXXXXX"
 MAX_ERROR_LENGTH = 1000
 MAX_CONSECUTIVE_ERRORS = 3
 
@@ -585,8 +590,8 @@ class BatchRunner:
 
 
 def _open_session() -> Session:
-    # Imported lazily so tests can monkeypatch database.SessionLocal.
-    from database import SessionLocal
+    # Imported lazily so tests can monkeypatch app.core.database.SessionLocal.
+    from app.core.database import SessionLocal
 
     return SessionLocal()
 

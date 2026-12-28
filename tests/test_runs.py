@@ -9,23 +9,23 @@ from fastapi.testclient import TestClient
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, col, select
 
-from deepseek import DeepSeekError, LoginRequired, RunStopped
-from main import app
-from models import (
+from app.api.deps import get_runner
+from app.core.config import Settings
+from app.main import app
+from app.models import (
     ArticleResponse,
     ArticleTask,
     BatchStatus,
     GenerationBatch,
     TaskStatus,
 )
-from runner import (
+from app.worker.deepseek import DeepSeekError, LoginRequired, RunStopped
+from app.worker.runner import (
     BatchAlreadyRunningError,
     BatchRunner,
     RunnerStatus,
     recover_interrupted_runs,
 )
-from runs import get_runner
-from settings import Settings
 
 MARKER = "XXXXXXXXXXXXXXXXXXXXXXX"
 PROMPT = f"Rédige un article sur {MARKER}."
@@ -193,7 +193,7 @@ def test_run_batch_starts_the_worker_and_marks_it_processing(
     fake = FakeRunner()
     _use_fake_runner(fake)
 
-    response = client.post(f"/batches/{batch_id}/run")
+    response = client.post(f"/api/v1/batches/{batch_id}/run")
 
     assert response.status_code == 202
     assert response.json() == {
@@ -210,7 +210,7 @@ def test_run_batch_starts_the_worker_and_marks_it_processing(
 def test_run_batch_returns_404_for_an_unknown_batch(
     client: TestClient,
 ) -> None:
-    response = client.post("/batches/999/run")
+    response = client.post("/api/v1/batches/999/run")
 
     assert response.status_code == 404
     assert response.json() == {"detail": "Batch not found"}
@@ -226,7 +226,7 @@ def test_run_batch_rejects_a_worker_that_is_already_busy(
     fake.state = RunnerStatus(batch_id=42, started_at=datetime.now(UTC))
     _use_fake_runner(fake)
 
-    response = client.post(f"/batches/{batch_id}/run")
+    response = client.post(f"/api/v1/batches/{batch_id}/run")
 
     assert response.status_code == 409
     assert "42" in response.json()["detail"]
@@ -241,7 +241,7 @@ def test_run_batch_rejects_a_batch_without_queued_tasks(
     fake = FakeRunner()
     _use_fake_runner(fake)
 
-    response = client.post(f"/batches/{batch_id}/run")
+    response = client.post(f"/api/v1/batches/{batch_id}/run")
 
     assert response.status_code == 409
     assert "No queued tasks" in response.json()["detail"]
@@ -256,7 +256,7 @@ def test_run_batch_mentions_retry_errors_when_only_errors_remain(
     fake = FakeRunner()
     _use_fake_runner(fake)
 
-    response = client.post(f"/batches/{batch_id}/run")
+    response = client.post(f"/api/v1/batches/{batch_id}/run")
 
     assert response.status_code == 409
     assert "retry_errors=true" in response.json()["detail"]
@@ -276,7 +276,7 @@ def test_run_batch_retries_error_tasks_on_request(
     _use_fake_runner(fake)
 
     response = client.post(
-        f"/batches/{batch_id}/run", params={"retry_errors": "true"}
+        f"/api/v1/batches/{batch_id}/run", params={"retry_errors": "true"}
     )
 
     assert response.status_code == 202
@@ -302,7 +302,7 @@ def test_run_batch_requires_the_prompt_marker(
     fake = FakeRunner()
     _use_fake_runner(fake)
 
-    response = client.post(f"/batches/{batch_id}/run")
+    response = client.post(f"/api/v1/batches/{batch_id}/run")
 
     assert response.status_code == 422
     assert MARKER in response.json()["detail"]
@@ -322,7 +322,7 @@ def test_stop_batch_requests_a_stop(
     )
     _use_fake_runner(fake)
 
-    response = client.post(f"/batches/{batch_id}/stop")
+    response = client.post(f"/api/v1/batches/{batch_id}/stop")
 
     assert response.status_code == 202
     assert response.json() == {"batch_id": batch_id, "stopping": True}
@@ -336,7 +336,7 @@ def test_stop_batch_rejects_an_idle_batch(
     batch_id = _batch_id(batch)
     _use_fake_runner(FakeRunner())
 
-    response = client.post(f"/batches/{batch_id}/stop")
+    response = client.post(f"/api/v1/batches/{batch_id}/stop")
 
     assert response.status_code == 409
     assert response.json() == {"detail": "This batch is not running."}
@@ -348,7 +348,7 @@ def test_runner_state_reports_the_current_run(
     fake = FakeRunner()
     _use_fake_runner(fake)
 
-    response = client.get("/runner")
+    response = client.get("/api/v1/runner")
     assert response.status_code == 200
     assert response.json() == {
         "busy": False,
@@ -365,7 +365,7 @@ def test_runner_state_reports_the_current_run(
         processed_tasks=3,
         task_id=12,
     )
-    response = client.get("/runner")
+    response = client.get("/api/v1/runner")
     assert response.status_code == 200
     assert response.json() == {
         "busy": True,
@@ -569,7 +569,9 @@ def test_retry_task_requeues_a_failed_task_and_starts_a_targeted_run(
     fake = FakeRunner()
     _use_fake_runner(fake)
 
-    response = client.post(f"/batches/{batch_id}/tasks/{failed.id}/retry")
+    response = client.post(
+        f"/api/v1/batches/{batch_id}/tasks/{failed.id}/retry"
+    )
 
     assert response.status_code == 202
     assert response.json() == {
@@ -606,7 +608,7 @@ def test_retry_task_is_rejected_while_a_batch_is_running(
     fake.state = RunnerStatus(batch_id=42, started_at=datetime.now(UTC))
     _use_fake_runner(fake)
 
-    response = client.post(f"/batches/{batch_id}/tasks/{task.id}/retry")
+    response = client.post(f"/api/v1/batches/{batch_id}/tasks/{task.id}/retry")
 
     assert response.status_code == 409
     assert "42" in response.json()["detail"]
@@ -627,7 +629,7 @@ def test_retry_task_rejects_a_task_that_is_not_failed(
     fake = FakeRunner()
     _use_fake_runner(fake)
 
-    response = client.post(f"/batches/{batch_id}/tasks/{task.id}/retry")
+    response = client.post(f"/api/v1/batches/{batch_id}/tasks/{task.id}/retry")
 
     assert response.status_code == 409
     assert response.json() == {"detail": "Only failed tasks can be retried."}
@@ -643,11 +645,11 @@ def test_retry_task_returns_404_for_unknown_batch_or_task(
     assert task.id is not None
     _use_fake_runner(FakeRunner())
 
-    response = client.post(f"/batches/999/tasks/{task.id}/retry")
+    response = client.post(f"/api/v1/batches/999/tasks/{task.id}/retry")
     assert response.status_code == 404
     assert response.json() == {"detail": "Batch not found"}
 
-    response = client.post(f"/batches/{batch_id}/tasks/999/retry")
+    response = client.post(f"/api/v1/batches/{batch_id}/tasks/999/retry")
     assert response.status_code == 404
     assert response.json() == {"detail": "Task not found"}
 

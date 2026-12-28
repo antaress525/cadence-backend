@@ -1,94 +1,26 @@
-"""Aggregated statistics for the dashboard."""
+"""Dashboard statistics business logic (API v1)."""
 
 from datetime import UTC, date, datetime, timedelta
-from typing import Annotated, cast
+from typing import cast
 
-from fastapi import APIRouter, Query
-from pydantic import BaseModel
 from sqlalchemy import extract, func
 from sqlmodel import Session, col, select
 
-from database import SessionDep
-from formatting import format_weekday
-from models import ArticleTask, GenerationBatch, TaskStatus
-
-router = APIRouter(prefix="/dashboard", tags=["dashboard"])
+from app.core.formatting import format_weekday
+from app.models import ArticleTask, GenerationBatch, TaskStatus
+from app.schemas.v1.dashboard import (
+    DailyTaskCounts,
+    DashboardMetric,
+    DashboardStats,
+    HeatmapCalendar,
+    HeatmapDay,
+    MonthlyTaskCounts,
+    WeeklyTaskEvolution,
+    WeeklyTaskShares,
+)
 
 # Tasks are "done" once they reach one of these final statuses.
 FINAL_STATUSES = (TaskStatus.SUCCESS, TaskStatus.ERROR)
-
-
-class DashboardMetric(BaseModel):
-    """A weekly value and its evolution versus the previous week."""
-
-    value: int
-    evolution: float | None
-
-
-class MonthlyTaskCounts(BaseModel):
-    """Task counts for one month of the current year."""
-
-    month: str
-    total: int
-    success: int
-    error: int
-
-
-class DailyTaskCounts(BaseModel):
-    """Successful task count for one day of the current week."""
-
-    date: str
-    success: int
-
-
-class WeeklyTaskEvolution(BaseModel):
-    """Successful articles generated on each day of the current week."""
-
-    week_start: date
-    week_end: date
-    days: list[DailyTaskCounts]
-
-
-class WeeklyTaskShares(BaseModel):
-    """Share of successful and failed tasks over the current week."""
-
-    week_start: date
-    week_end: date
-    total: int
-    success: int
-    error: int
-    success_share: float
-    error_share: float
-
-
-class HeatmapDay(BaseModel):
-    """Activity of one UTC day in the heatmap calendar."""
-
-    date: date
-    success: int
-    error: int
-    total: int
-    level: int
-
-
-class HeatmapCalendar(BaseModel):
-    """Daily activity for one year, ready to render as a calendar heatmap."""
-
-    year: int
-    start_date: date
-    end_date: date
-    max_success: int
-    total_success: int
-    total_error: int
-    days: list[HeatmapDay]
-
-
-class DashboardStats(BaseModel):
-    total_tasks: DashboardMetric
-    successful_tasks: DashboardMetric
-    failed_tasks: DashboardMetric
-    average_tasks_per_batch: float
-    monthly_tasks: list[MonthlyTaskCounts]
 
 
 def _week_start(moment: datetime) -> datetime:
@@ -112,8 +44,7 @@ def _count_by_status(
         statement = statement.where(ArticleTask.updated_at < end)
 
     return {
-        cast(TaskStatus, status): count
-        for status, count in session.exec(statement).all()
+        TaskStatus(status): count for status, count in session.exec(statement)
     }
 
 
@@ -210,8 +141,7 @@ def _monthly_counts(session: Session, year: int) -> list[MonthlyTaskCounts]:
     return series
 
 
-@router.get("/stats")
-def get_dashboard_stats(session: SessionDep) -> DashboardStats:
+def get_dashboard_stats(session: Session) -> DashboardStats:
     now = datetime.now(UTC)
     current_start = _week_start(now)
     previous_start = current_start - timedelta(days=7)
@@ -249,8 +179,7 @@ def get_dashboard_stats(session: SessionDep) -> DashboardStats:
     )
 
 
-@router.get("/weekly-tasks")
-def get_weekly_tasks(session: SessionDep) -> WeeklyTaskEvolution:
+def get_weekly_tasks(session: Session) -> WeeklyTaskEvolution:
     """Successful tasks generated on each day of the current week (Mon-Sun)."""
     start, end = _week_bounds()
     counts = _finished_by_day(session, start, end)
@@ -274,8 +203,7 @@ def get_weekly_tasks(session: SessionDep) -> WeeklyTaskEvolution:
     )
 
 
-@router.get("/weekly-shares")
-def get_weekly_shares(session: SessionDep) -> WeeklyTaskShares:
+def get_weekly_shares(session: Session) -> WeeklyTaskShares:
     """Success and error shares among the tasks finished this week."""
     start, end = _week_bounds()
     counts = _finished_by_day(session, start, end)
@@ -295,10 +223,8 @@ def get_weekly_shares(session: SessionDep) -> WeeklyTaskShares:
     )
 
 
-@router.get("/heatmap")
 def get_heatmap_calendar(
-    session: SessionDep,
-    year: Annotated[int | None, Query(ge=2000, le=2100)] = None,
+    session: Session, year: int | None = None
 ) -> HeatmapCalendar:
     """Successful articles per day for ``year`` (current year by default).
 
